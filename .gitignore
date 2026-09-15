@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+.env.*
+*.log
+.DS_Store
+desktop.ini
+# Android borrower app lives in its own repository (reference only)
+Eldroid_NullPoint/

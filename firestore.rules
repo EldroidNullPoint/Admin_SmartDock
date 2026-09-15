@@ -1,0 +1,171 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------
+    // SmartDock security rules: borrower app (Eldroid_NullPoint) +
+    // administrator web dashboard (this project).
+    //
+    // Every rule the Android app relies on is kept verbatim; the admin
+    // branches are added with `|| isAdmin()` so both clients work against
+    // the same database. Paste the whole file into
+    // Firebase Console -> Firestore Database -> Rules -> Publish.
+    // ------------------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isMe(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    // An account is an administrator when admins/{uid} exists.
+    // Create that document by hand in the console (any field, e.g. createdAt).
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // ------------------------------------------------------------------
+    // admins/{uid} - marker documents. Readable only by the admin it names
+    // (so the dashboard can check its own status); never writable by clients.
+    // ------------------------------------------------------------------
+    match /admins/{userId} {
+      allow read: if isMe(userId);
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // users/{uid} - one profile per borrower.
+    // Borrower: own profile only. Admin: read everyone, and edit the
+    // staff-owned fields (name, RFID card, reminders, FR-07 flag).
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      function adminEditableOnly() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'firstName', 'lastName', 'rfidCardUid', 'notificationsEnabled',
+          'flagged', 'flagReason', 'flaggedAt'
+        ]);
+      }
+
+      allow read: if isMe(userId) || isAdmin();
+      allow create: if isMe(userId);
+      allow update: if (isMe(userId) && request.resource.data.uid == userId)
+        || (isAdmin() && adminEditableOnly());
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // equipment/{boxId} - one document per SmartDock box.
+    // Borrower: read, seed fresh boxes, and the borrow/return transitions.
+    // Admin: create / edit / delete boxes and force a return, as long as
+    // the document keeps the shape the app expects.
+    // ------------------------------------------------------------------
+    match /equipment/{boxId} {
+      function incoming() { return request.resource.data; }
+      function current() { return resource.data; }
+
+      function staticFieldsUnchanged() {
+        return incoming().name == current().name
+          && incoming().category == current().category
+          && incoming().boxNumber == current().boxNumber;
+      }
+
+      // available -> borrowed by the caller, with a due time after the borrow time.
+      function isBorrow() {
+        return current().status == 'available'
+          && incoming().status == 'borrowed'
+          && incoming().borrowedBy == request.auth.uid
+          && incoming().borrowedByName is string
+          && incoming().borrowedAt is int && incoming().borrowedAt > 0
+          && incoming().dueAt is int && incoming().dueAt > incoming().borrowedAt
+          && staticFieldsUnchanged();
+      }
+
+      // borrowed by the caller -> available, with every loan field cleared.
+      function isReturn() {
+        return current().status == 'borrowed'
+          && current().borrowedBy == request.auth.uid
+          && incoming().status == 'available'
+          && incoming().borrowedBy == ''
+          && incoming().borrowedByName == ''
+          && incoming().borrowedAt == 0
+          && incoming().dueAt == 0
+          && staticFieldsUnchanged();
+      }
+
+      // Shape every equipment document must keep (Equipment.kt).
+      function validShape() {
+        return incoming().name is string && incoming().name.size() > 0
+          && incoming().category is string
+          && incoming().boxNumber is int && incoming().boxNumber > 0
+          && incoming().status in ['available', 'borrowed']
+          && incoming().borrowedBy is string
+          && incoming().borrowedByName is string
+          && incoming().borrowedAt is int && incoming().borrowedAt >= 0
+          && incoming().dueAt is int && incoming().dueAt >= 0;
+      }
+
+      allow read: if signedIn();
+
+      // Seeding the sample boxes: only brand-new, available documents.
+      allow create: if (isAdmin() && validShape())
+        || (signedIn()
+          && incoming().name is string && incoming().name.size() > 0
+          && incoming().category is string
+          && incoming().boxNumber is int && incoming().boxNumber > 0
+          && incoming().status == 'available'
+          && incoming().borrowedBy == ''
+          && incoming().borrowedByName == ''
+          && incoming().borrowedAt == 0
+          && incoming().dueAt == 0);
+
+      allow update: if (isAdmin() && validShape())
+        || (signedIn() && (isBorrow() || isReturn()));
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // transactions/{id} - append-only borrow / return / overdue / alert log.
+    // Borrower: own rows, borrow/return only. Admin: read everything and
+    // log any event type (force returns, FR-07 overdue, FR-04 alerts).
+    // ------------------------------------------------------------------
+    match /transactions/{txnId} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if (isAdmin()
+          && request.resource.data.uid is string
+          && request.resource.data.type in ['borrow', 'return', 'overdue', 'alert']
+          && request.resource.data.equipmentId is string
+          && request.resource.data.boxNumber is int
+          && request.resource.data.timestamp is int)
+        || (signedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.type in ['borrow', 'return']
+          && request.resource.data.equipmentId is string
+          && request.resource.data.boxNumber is int
+          && request.resource.data.timestamp is int);
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // notifications/{id} - the borrower's inbox. Borrower: own rows, may
+    // only flip `read` to true. Admin: read everything and drop reminders /
+    // return confirmations into any borrower's inbox (created unread).
+    // ------------------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && (isAdmin() || request.resource.data.uid == request.auth.uid)
+        && request.resource.data.uid is string
+        && request.resource.data.read == false
+        && request.resource.data.type in ['borrow', 'return', 'due_soon', 'overdue']
+        && request.resource.data.createdAt is int;
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read == true;
+      allow delete: if false;
+    }
+  }
+}

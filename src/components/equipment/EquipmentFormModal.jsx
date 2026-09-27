@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal, Spinner } from "../ui";
 import { CATEGORIES, boxId } from "../../utils/validators";
+import { imageFor } from "../../utils/equipmentImages";
 
 /** Add or edit a SmartDock box. `existing` = all equipment docs (to check numbers). */
 export default function EquipmentFormModal({ initial, existing, busy, onSubmit, onClose }) {
@@ -8,7 +9,20 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
   const [name, setName] = useState(initial?.name || "");
   const [category, setCategory] = useState(initial?.category || CATEGORIES[0]);
   const [boxNumber, setBoxNumber] = useState(initial?.boxNumber || nextFreeNumber(existing));
+  const [imageFile, setImageFile] = useState(null);
+  const [localPreview, setLocalPreview] = useState("");
+  const [removeImage, setRemoveImage] = useState(false);
   const [errors, setErrors] = useState({});
+
+  useEffect(() => {
+    if (!imageFile) {
+      setLocalPreview("");
+      return undefined;
+    }
+    const previewUrl = URL.createObjectURL(imageFile);
+    setLocalPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [imageFile]);
 
   const validate = () => {
     const e = {};
@@ -29,8 +43,10 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
   const submit = (ev) => {
     ev.preventDefault();
     if (!validate()) return;
-    onSubmit({ name: name.trim(), category, boxNumber: Number(boxNumber) });
+    onSubmit({ name: name.trim(), category, boxNumber: Number(boxNumber), imageFile, removeImage });
   };
+
+  const preview = localPreview || (initial?.imageData && !removeImage ? initial.imageData : initial?.imageUrl && !removeImage ? initial.imageUrl : imageFor(name, category));
 
   return (
     <Modal
@@ -61,6 +77,44 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
           ) : (
             <span className="field-hint">Position in the tower, counted from the top.</span>
           )}
+        </div>
+        <div className="field">
+          <label htmlFor="eq-image">Equipment photo</label>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <img
+              src={preview}
+              alt={name ? `${name} preview` : "Equipment photo preview"}
+              style={{ width: 84, height: 84, borderRadius: 6, objectFit: "cover", flex: "0 0 auto" }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <input
+                id="eq-image"
+                className="input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={busy}
+                onChange={(event) => {
+                  setImageFile(event.target.files?.[0] || null);
+                  setRemoveImage(false);
+                  event.target.value = "";
+                }}
+              />
+              <span className="field-hint">Compressed before saving; maximum image size 200 KB.</span>
+              {(imageFile || initial?.imageData || initial?.imageUrl) && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setImageFile(null);
+                    setRemoveImage(Boolean(initial?.imageData || initial?.imageUrl || initial?.imagePath));
+                  }}
+                >
+                  Use default photo
+                </button>
+              )}
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>

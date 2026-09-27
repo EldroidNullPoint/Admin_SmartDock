@@ -75,15 +75,17 @@ export function TypePill({ type }) {
 }
 
 export function EquipmentThumb({ equipment, size = "" }) {
+  const fallbackImage = imageFor(equipment.name, equipment.category);
   return (
     <div className={`thumb ${size}`}>
       <img
-        src={imageFor(equipment.name, equipment.category)}
+        src={equipment.imageData || equipment.imageUrl || fallbackImage}
         alt=""
         loading="lazy"
         onError={(e) => {
-          if (e.currentTarget.src.endsWith(PLACEHOLDER_IMAGE)) return;
-          e.currentTarget.src = PLACEHOLDER_IMAGE;
+          if (e.currentTarget.dataset.fallbackApplied) return;
+          e.currentTarget.dataset.fallbackApplied = "true";
+          e.currentTarget.src = equipment.imageData || equipment.imageUrl ? fallbackImage : PLACEHOLDER_IMAGE;
         }}
       />
     </div>

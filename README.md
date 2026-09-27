@@ -3,8 +3,8 @@
 React + Vite web dashboard for **SmartDock**, the IoT-enabled RFID-based equipment
 management system by team NullPoint (Eldroid). This is the *administrator / staff*
 side described in the Functional Requirements Specification (FR-04, FR-07, FR-10);
-the borrower side is the Android app in `Eldroid_NullPoint/` (reference only — it
-is not modified by this project).
+the borrower side is the Android app in `Eldroid_NullPoint/`, which shares equipment
+records and administrator-uploaded photos with this dashboard.
 
 Both clients share one Firebase project (`eldroid-nullpoint`) and the same four
 Firestore collections: `users`, `equipment`, `transactions`, `notifications`.
@@ -17,7 +17,7 @@ uses exactly the document shapes the Android app and the security rules expect
 | Page | Data | Actions |
 |---|---|---|
 | **Dashboard** | Stat tiles, live box grid, overdue loans, recent activity | Seed the 10 sample boxes when the tower is empty |
-| **Equipment** | Every box with status / borrower / due time; search & filters | Add, edit, delete boxes; **Force return** (clears the loan, logs a `return`, notifies the borrower) |
+| **Equipment** | Every box with status / borrower / due time; search & filters | Add, edit, delete boxes and photos; **Force return** (clears the loan, logs a `return`, notifies the borrower) |
 | **Borrowers** | Every registered account, RFID card, items held, standing | Edit name, **register RFID card UID**, toggle reminders, **flag / unflag** account (FR-07); view loans, history and inbox |
 | **History** | Complete `transactions` log, newest first; filters by type / borrower / box / date; search | **Export CSV** of the filtered rows |
 | **Alerts** | Overdue loans (escalated after a 1 h grace period), unauthorized-removal alerts (FR-04), escalation log | **Send reminder**, **Escalate & flag**, **Mark returned**, **Log an alert** |
@@ -49,6 +49,24 @@ dashboard needs the extended rules in **`firestore.rules`** (this folder):
 
 The borrower rules are kept verbatim; the admin branches are added with
 `|| isAdmin()`, so the Android app keeps working unchanged.
+
+### Equipment photos without Storage
+
+The dashboard compresses each selected image to a WebP of at most 200 KiB and
+saves it as `imageData` directly on `equipment/{boxId}` in Firestore. This avoids
+Firebase Storage and does not require upgrading to Blaze. Both apps display the
+uploaded photo; otherwise they use their bundled fallback image. The Android app
+must be rebuilt and distributed once to add support for `imageData`.
+
+No separate Firebase service setup is needed. Publish the root `firestore.rules`
+so admins can edit equipment and the borrower app's loan transitions preserve the
+image field. The rule rejects image data over 300,000 characters to leave room
+under Firestore's 1 MiB document limit.
+
+Keep in mind that the image is returned whenever an equipment document is read,
+including live updates. This is suitable for a small demo catalog, but increases
+Firestore data transfer; use small photos and monitor your Firestore usage. Do
+not add Storage rules or create a Storage bucket for this approach.
 
 ## 3. Create an administrator account
 
@@ -88,14 +106,14 @@ firestore.rules            security rules (borrower + admin)
 index.html                 Vite entry
 src/firebase.js            Firebase app / auth / firestore
 src/utils/loan.js          port of the app's LoanPolicy + TimeFormat (document shapes, due logic)
-src/utils/equipmentImages  photo lookup by name/category (same keyword table as the app)
+src/utils/equipmentImages  local photo fallback lookup by name/category
 src/utils/validators.js    RFID UID validation, categories, box ids
 src/hooks/useData.js       live listeners for equipment / users / transactions / notifications
 src/services/*.js          every Firestore write (equipment, users, alerts)
 src/context/               AuthProvider (admins/{uid} check) and toasts
 src/components/            layout (sidebar/topbar), UI primitives, feature components
 src/pages/                 Login, Forgot password, Dashboard, Equipment, Borrowers, History, Alerts
-public/equipment/*.jpg     item photos copied from the Android app
+public/equipment/*.jpg     local fallback item photos
 ```
 
 ## Notes

@@ -3,6 +3,7 @@
 // security rules accept them.
 import {
   collection,
+  deleteField,
   deleteDoc,
   doc,
   getDoc,
@@ -22,23 +23,44 @@ import {
 } from "../utils/loan";
 import { boxId } from "../utils/validators";
 import { SEED_EQUIPMENT, newBoxDoc } from "../utils/seedEquipment";
+import { compressEquipmentImage } from "../utils/equipmentImageUpload";
 
 const ref = (id) => doc(db, "equipment", id);
 
-export async function addBox({ name, category, boxNumber }) {
+export async function addBox({ name, category, boxNumber, imageFile }) {
   const id = boxId(boxNumber);
   const existing = await getDoc(ref(id));
   if (existing.exists()) throw new Error("ALREADY_EXISTS");
-  await setDoc(ref(id), newBoxDoc(name.trim(), category, boxNumber));
+  const imageData = imageFile ? await compressEquipmentImage(imageFile) : null;
+  await setDoc(ref(id), {
+    ...newBoxDoc(name.trim(), category, boxNumber),
+    ...(imageData ? { imageData } : {}),
+  });
   return id;
 }
 
-export async function editBox(id, { name, category, boxNumber }) {
-  await updateDoc(ref(id), {
+export async function editBox(id, { name, category, boxNumber, imageFile, removeImage }) {
+  const equipmentRef = ref(id);
+  const current = await getDoc(equipmentRef);
+  if (!current.exists()) throw new Error("NOT_FOUND");
+
+  const imageData = imageFile ? await compressEquipmentImage(imageFile) : null;
+  const updates = {
     name: name.trim(),
     category,
     boxNumber: Number(boxNumber),
-  });
+  };
+  if (imageData) {
+    updates.imageData = imageData;
+    updates.imageUrl = deleteField();
+    updates.imagePath = deleteField();
+  } else if (removeImage) {
+    updates.imageData = deleteField();
+    updates.imageUrl = deleteField();
+    updates.imagePath = deleteField();
+  }
+
+  await updateDoc(equipmentRef, updates);
 }
 
 export async function deleteBox(equipment) {

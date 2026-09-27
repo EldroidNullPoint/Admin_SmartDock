@@ -4,9 +4,9 @@ import { useEquipment, useTransactions, useUsers } from "../hooks/useData";
 import { useToast } from "../context/ToastContext";
 import { seedEquipment } from "../services/equipmentService";
 import { friendlyError } from "../services/errors";
-import { dueLabel, formatDateTime, TXN_ALERT } from "../utils/loan";
+import { TXN_ALERT } from "../utils/loan";
 import BoxCard from "../components/equipment/BoxCard";
-import { EmptyState, EquipmentThumb, ErrorCard, PageLoading, Spinner, TypePill } from "../components/ui";
+import { EmptyState, ErrorCard, PageLoading, Spinner } from "../components/ui";
 import { IconAlert, IconBox } from "../components/ui/Icons";
 
 function greeting(now) {
@@ -22,7 +22,6 @@ export default function DashboardPage() {
   const { docs: transactions } = useTransactions(200);
   const [seeding, setSeeding] = useState(false);
 
-  const recent = useMemo(() => transactions.slice(0, 8), [transactions]);
   const alerts24h = useMemo(
     () => transactions.filter((t) => t.type === TXN_ALERT && t.timestamp >= now - 86400000).length,
     [transactions, now],
@@ -125,64 +124,6 @@ export default function DashboardPage() {
         )}
       </section>
 
-      <div className="grid-2 mt-24">
-        <section>
-          <div className="card-header">
-            <div>
-              <div className="section-title">Overdue loans</div>
-              <div className="section-sub">Borrowers who have not returned their item in time</div>
-            </div>
-            <Link className="link-btn" to="/alerts">
-              Handle
-            </Link>
-          </div>
-          {stats.overdueItems.length === 0 ? (
-            <div className="card-success">Nothing is overdue right now.</div>
-          ) : (
-            stats.overdueItems.map((e) => (
-              <div key={e.id} className="row-card clickable" onClick={() => navigate("/alerts")}>
-                <EquipmentThumb equipment={e} size="thumb-sm" />
-                <div className="grow">
-                  <div className="title">{e.name}</div>
-                  <div className="meta">
-                    Box {e.boxNumber} · {e.borrowedByName || "Unknown borrower"} · due {formatDateTime(e.dueAt)}
-                  </div>
-                </div>
-                <span className="pill pill-overdue">{dueLabel(e.dueAt, now)}</span>
-              </div>
-            ))
-          )}
-        </section>
-
-        <section>
-          <div className="card-header">
-            <div>
-              <div className="section-title">Recent activity</div>
-              <div className="section-sub">Latest borrow, return and alert events</div>
-            </div>
-            <Link className="link-btn" to="/history">
-              See all
-            </Link>
-          </div>
-          {recent.length === 0 ? (
-            <div className="card-muted">No transactions have been logged yet.</div>
-          ) : (
-            recent.map((t) => (
-              <div key={t.id} className="row-card">
-                <div className="grow">
-                  <div className="title">
-                    {t.userName || (t.type === TXN_ALERT ? "Unknown person" : "—")} · {t.equipmentName || t.equipmentId}
-                  </div>
-                  <div className="meta">
-                    Box {t.boxNumber} · {formatDateTime(t.timestamp)}
-                  </div>
-                </div>
-                <TypePill type={t.type} />
-              </div>
-            ))
-          )}
-        </section>
-      </div>
     </>
   );
 }

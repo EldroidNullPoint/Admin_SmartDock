@@ -12,7 +12,7 @@ import {
   updateDoc,
   writeBatch,
 } from "firebase/firestore";
-import { db } from "../firebase";
+import { auth, db } from "../firebase";
 import {
   NOTIF_RETURN,
   TXN_RETURN,
@@ -73,7 +73,12 @@ export async function deleteBox(equipment) {
  * Same three writes as the phone's return, in one transaction: clear the
  * loan, append a "return" row for the holder, drop a note in their inbox.
  */
-export async function forceReturn(equipmentId) {
+export async function forceReturn(equipmentId, reason) {
+  const normalizedReason = (reason || "").trim();
+  if (normalizedReason.length < 5 || normalizedReason.length > 500) {
+    throw new Error("INVALID_AUDIT_REASON");
+  }
+
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref(equipmentId));
     if (!snap.exists()) throw new Error("NOT_FOUND");
@@ -86,6 +91,22 @@ export async function forceReturn(equipmentId) {
       doc(collection(db, "transactions")),
       transactionDoc(current, current.borrowedBy, current.borrowedByName, TXN_RETURN, now),
     );
+    tx.set(doc(collection(db, "adminActions")), {
+      action: "manual_return",
+      actorUid: auth.currentUser?.uid || "",
+      actorEmail: auth.currentUser?.email || "",
+      targetType: "equipment",
+      targetId: current.id,
+      reason: normalizedReason,
+      previousState: {
+        status: current.status,
+        borrowerUid: current.borrowedBy,
+        borrowedAt: current.borrowedAt,
+        dueAt: current.dueAt,
+      },
+      resultingState: { status: "available", borrowerUid: "" },
+      timestamp: now,
+    });
     if (current.borrowedBy) {
       const n = eventNotification(current, current.borrowedBy, NOTIF_RETURN, now);
       tx.set(

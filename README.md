@@ -2,28 +2,103 @@
 
 React + Vite web dashboard for **SmartDock**, the IoT-enabled RFID-based equipment
 management system by team NullPoint (Eldroid). This is the *administrator / staff*
-side described in the Functional Requirements Specification (FR-04, FR-07, FR-10);
-the borrower side is the Android app in `Eldroid_NullPoint/`, which shares equipment
-records and administrator-uploaded photos with this dashboard.
+side described in the Functional Requirements Specification; the borrower app is
+a separate Android project synchronized through Firebase only.
 
-Both clients share one Firebase project (`eldroid-nullpoint`) and the same four
-Firestore collections: `users`, `equipment`, `transactions`, `notifications`.
-Everything the dashboard shows is a live `onSnapshot` listener, and every write
-uses exactly the document shapes the Android app and the security rules expect
-(epoch-millisecond integers, never Firestore Timestamps).
+Both clients share one Firebase project (`eldroid-nullpoint`) and Firestore
+collections: `users`, `equipment`, `transactions`, `notifications`, plus admin
+contracts `rfidCards`, `appConfig/borrowingPolicy`, `extensionRequests`, and
+`adminActions`. Timestamps remain epoch-millisecond numbers.
 
 ## What the admin can do
 
 | Page | Data | Actions |
 |---|---|---|
-| **Dashboard** | Stat tiles, live box grid, overdue loans, recent activity | Seed the 10 sample boxes when the tower is empty |
+| **Dashboard** | Stat tiles, Firestore connection freshness, live box grid | Seed the 10 sample boxes when the tower is empty |
 | **Equipment** | Every box with status / borrower / due time; search & filters | Add, edit, delete boxes and photos; **Force return** (clears the loan, logs a `return`, notifies the borrower) |
-| **Borrowers** | Every registered account, RFID card, items held, standing | Edit name, **register RFID card UID**, toggle reminders, **flag / unflag** account (FR-07); view loans, history and inbox |
-| **History** | Complete `transactions` log, newest first; filters by type / borrower / box / date; search | **Export CSV** of the filtered rows |
+| **Borrowers** | Account lifecycle, RFID status, current loans and history | Review pending accounts; approve/reject/suspend; assign, replace, disable, or mark RFID lost; edit profile; flag/unflag |
+| **Extension requests** | Pending and reviewed borrower requests | Record reasoned approve/reject decisions for backend processing |
+| **Borrowing policy** | Hours, closures, loan limits, grace and extension policy | Edit centrally stored policy with an audit reason |
+| **History** | `transactions` log, newest first; filters by type / borrower / box / date; latest admin override audit | **Export CSV** of the filtered transaction rows |
 | **Alerts** | Overdue loans (escalated after a 1 h grace period), unauthorized-removal alerts (FR-04), escalation log | **Send reminder**, **Escalate & flag**, **Mark returned**, **Log an alert** |
 
 Overdue is derived exactly like the app: `status == "borrowed" && now > dueAt`.
 Loans last 24 h; "Due soon" is the last hour.
+
+## Account / RFID extension boundary
+
+The Web Admin now writes these contracts:
+
+- `users/{uid}.accountStatus`: `REGISTERED_PENDING_VERIFICATION`,
+  `APPROVED_NO_RFID`, `ACTIVE`, `REJECTED`, `SUSPENDED`, `RFID_LOST`, or
+  `RFID_DISABLED`.
+- `rfidCards/{NORMALIZED_UID}`: the unique card-to-borrower mapping, card status,
+  and assignment/replacement history. Reusing an active UID for another borrower
+  is rejected transactionally.
+- `appConfig/borrowingPolicy`: timezone, allowed days, opening/borrow/return
+  cutoffs, closures, duration and concurrency limits, grace period, and extension
+  settings.
+- `extensionRequests/{requestId}`: Android-compatible borrower fields are `uid`,
+  `status: "pending"`, `requestedMinutes`, `requestedAt`, and `reason`. Include
+  `equipmentId` and `currentDueAt` when available so the admin can validate the
+  exact active loan; the admin can resolve a missing equipment ID only when that
+  borrower has exactly one active loan. Admin decisions use lowercase `status`
+  (`approved`/`rejected`) with `decisionReason`, `reviewedBy`, and `reviewedAt`.
+  A decision does not itself mutate `equipment.dueAt`.
+- `adminActions/{actionId}`: immutable audit entries for account state, RFID,
+  restriction, policy, extension, and manual-return changes.
+
+Legacy user documents without `accountStatus` remain `ACTIVE` when they already
+have an RFID UID. Profiles without a card/status appear in the pending review
+queue. Firestore rules prevent borrower clients from self-approving or assigning
+their own RFID. New registration should explicitly write
+`accountStatus: REGISTERED_PENDING_VERIFICATION`; that Android/backend rollout is
+outside this web-only implementation.
+
+RFID assignment here is a staff-confirmed UID entry. The physical enrollment
+reader / controlled enrollment mode is not present in this web project, so staff
+must verify the UID through the approved trusted process before entering it.
+The current Android profile editor still exposes RFID editing; the shared rules
+deny borrower-side RFID changes so cards remain admin-issued. Remove that mobile
+editing control in the Android project before expecting RFID edits there to work.
+
+Policy values and extension decisions are stored centrally, but this project has
+no Cloud Functions/backend service or tower firmware to enforce them. The Android
+and tower/backend components must read this policy, create extension requests
+using the documented fields, enforce account/RFID eligibility, calculate due
+times, and apply approved extension decisions. Until that integration is done,
+these web controls are administrative records, not authoritative borrowing
+authorization.
+
+## Failure specification: current web coverage and backend dependencies
+
+The shell distinguishes browser offline, cached Firestore snapshots, listener
+errors, and server-confirmed Firestore updates. It records the last successful
+snapshot time in this browser and labels stale data; this is **cloud/client
+connectivity only**, not proof that the physical tower is online.
+
+Manual administrator returns require a reason. The equipment transition,
+borrower transaction, borrower notification, and immutable `adminActions` record
+are committed together. The History page exposes the administrator, target,
+reason, timestamp, and before/after status. Only admins can read/create these
+audit records; rules reject update and delete.
+
+The current Firebase data model has no tower-health, sensor-health, sync-queue,
+device-restart, or reconciliation-incident collection/fields. The web app
+therefore cannot truthfully show tower offline state, RFID/I2C/sensor faults,
+pending offline events, wrong-box placement, ambiguous events, or post-outage
+mismatches yet. Firmware/backend must publish an authenticated, versioned
+contract for tower identity, component health, last communication time, event
+IDs/order, sync state, and unresolved incident evidence before those admin
+views can be implemented safely.
+
+One security boundary also needs a system-level decision: current Firestore
+rules permit authenticated borrowers to perform validated borrow/return
+equipment transitions directly. That matches the present Android prototype,
+but does not meet the specification's stronger requirement that physical
+transitions originate from a trusted tower/backend. Changing it from the web
+project alone would break the borrower app; it requires a coordinated backend
+and firmware authorization change.
 
 ## 1. Install & run
 
@@ -47,8 +122,11 @@ dashboard needs the extended rules in **`firestore.rules`** (this folder):
 2. Replace the entire rules text with the contents of `firestore.rules`.
 3. **Publish**.
 
-The borrower rules are kept verbatim; the admin branches are added with
-`|| isAdmin()`, so the Android app keeps working unchanged.
+Borrower access stays scoped to borrower-owned records; admin branches allow
+the dashboard to manage shared records. Publish the updated rules to enable the
+`rfidCards`, `appConfig`, `extensionRequests`, and `adminActions` contracts. Only
+admins can edit policy/card data and review requests; admin audit records are
+immutable.
 
 ### Equipment photos without Storage
 
@@ -84,9 +162,13 @@ not add Storage rules or create a Storage bucket for this approach.
 - Borrow an item in the Android app → the box flips to *Borrowed* on the web
   instantly; return it → flips back.
 - **Force return** on the web → the phone shows the box available again, the
-  borrower's inbox gets a "Returned …" entry, History shows the `return` row.
-- Edit a borrower's RFID UID (`04 a3 2b 1c` is saved as `04 A3 2B 1C`; `12` is
-  rejected) → the phone's Profile screen shows the new value.
+  borrower's inbox gets a "Returned …" entry, History shows the `return` row and
+  administrator audit entry with the required reason.
+- Approve a pending borrower, assign a verified RFID UID, then confirm the
+  `accountStatus`, `rfidCards` mapping, and audit entry in Firestore.
+- Save policy and review a test extension request; verify audit entries and
+  confirm the backend/tower integration is deployed before relying on policy
+  enforcement or changed due times.
 - **Send reminder** on an overdue loan → the phone's Notifications screen shows
   "Overdue: …". The second click reports the reminder was already sent (same
   deterministic id the phone uses, so a loan is only reminded once).
@@ -108,11 +190,11 @@ src/firebase.js            Firebase app / auth / firestore
 src/utils/loan.js          port of the app's LoanPolicy + TimeFormat (document shapes, due logic)
 src/utils/equipmentImages  local photo fallback lookup by name/category
 src/utils/validators.js    RFID UID validation, categories, box ids
-src/hooks/useData.js       live listeners for equipment / users / transactions / notifications
-src/services/*.js          every Firestore write (equipment, users, alerts)
+src/hooks/useData.js       live listeners for equipment / users / transactions / notifications / requests / audit
+src/services/*.js          Firestore writes, admin workflows and audits
 src/context/               AuthProvider (admins/{uid} check) and toasts
 src/components/            layout (sidebar/topbar), UI primitives, feature components
-src/pages/                 Login, Forgot password, Dashboard, Equipment, Borrowers, History, Alerts
+src/pages/                 Login, Dashboard, Equipment, Borrowers, History, Alerts, Extensions, Policy
 public/equipment/*.jpg     local fallback item photos
 ```
 

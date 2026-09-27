@@ -1,6 +1,6 @@
 // FR-04 / FR-06 / FR-07: alerts, reminders and escalation from the admin side.
 import { addDoc, collection, doc, getDoc, setDoc, writeBatch } from "firebase/firestore";
-import { db } from "../firebase";
+import { auth, db } from "../firebase";
 import {
   NOTIF_OVERDUE,
   TXN_ALERT,
@@ -47,6 +47,21 @@ export async function escalateOverdue(equipment, reason) {
   const reminder = await getDoc(doc(db, "notifications", reminderId));
   if (!reminder.exists()) {
     batch.set(doc(db, "notifications", reminderId), reminderNotification(equipment, equipment.borrowedBy, NOTIF_OVERDUE, now));
+  }
+  const auditRef = doc(db, "adminActions", `overdue_flag_${equipment.id}_${equipment.borrowedAt}`);
+  const existingAudit = await getDoc(auditRef);
+  if (!existingAudit.exists()) {
+    batch.set(auditRef, {
+      action: "borrower_flagged",
+      actorUid: auth.currentUser?.uid || "",
+      actorEmail: auth.currentUser?.email || "",
+      targetType: "user",
+      targetId: equipment.borrowedBy,
+      reason: `Overdue escalation: ${equipment.name} (Box ${equipment.boxNumber})`,
+      previousState: { flagged: false },
+      resultingState: { flagged: true },
+      timestamp: now,
+    });
   }
   await batch.commit();
 }

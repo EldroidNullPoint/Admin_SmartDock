@@ -8,6 +8,8 @@ import EquipmentPage from "./pages/EquipmentPage";
 import BorrowersPage from "./pages/BorrowersPage";
 import HistoryPage from "./pages/HistoryPage";
 import AlertsPage from "./pages/AlertsPage";
+import ExtensionRequestsPage from "./pages/ExtensionRequestsPage";
+import BorrowingPolicyPage from "./pages/BorrowingPolicyPage";
 import NotFoundPage from "./pages/NotFoundPage";
 
 export default function App() {
@@ -23,6 +25,8 @@ export default function App() {
           <Route path="borrowers/:uid" element={<BorrowersPage />} />
           <Route path="history" element={<HistoryPage />} />
           <Route path="alerts" element={<AlertsPage />} />
+          <Route path="extension-requests" element={<ExtensionRequestsPage />} />
+          <Route path="policy" element={<BorrowingPolicyPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

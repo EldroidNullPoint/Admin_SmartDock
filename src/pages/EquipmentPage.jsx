@@ -6,6 +6,7 @@ import { friendlyError } from "../services/errors";
 import { dueLabel, dueState, formatDateTime, isOverdue } from "../utils/loan";
 import { CATEGORIES } from "../utils/validators";
 import EquipmentFormModal from "../components/equipment/EquipmentFormModal";
+import ManualReturnModal from "../components/equipment/ManualReturnModal";
 import { ConfirmDialog, EmptyState, EquipmentThumb, ErrorCard, PageLoading, Spinner, StatusPill } from "../components/ui";
 import { IconBox, IconEdit, IconPlus, IconSearch, IconTrash, IconUndo } from "../components/ui/Icons";
 
@@ -199,13 +200,11 @@ export default function EquipmentPage() {
         />
       )}
       {modal?.kind === "return" && (
-        <ConfirmDialog
-          title={`Mark ${modal.item.name} as returned?`}
-          message={`This clears the loan held by ${modal.item.borrowedByName || "the borrower"}, logs a return in the history and notifies them. Use it when the item is physically back in Box ${modal.item.boxNumber}.`}
-          confirmLabel="Mark returned"
+        <ManualReturnModal
+          item={modal.item}
           busy={busy}
           onClose={() => setModal(null)}
-          onConfirm={() => run(() => forceReturn(modal.item.id), `${modal.item.name} is available again.`)}
+          onConfirm={(reason) => run(() => forceReturn(modal.item.id, reason), `${modal.item.name} is available again.`)}
         />
       )}
     </>

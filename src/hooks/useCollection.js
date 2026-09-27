@@ -14,6 +14,11 @@ export function useCollection(name, { sort, orderByField, limitTo, mapDoc } = {}
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [fromCache, setFromCache] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState(() => {
+    const stored = Number(localStorage.getItem(`smartdock:last-sync:${name}`));
+    return Number.isFinite(stored) && stored > 0 ? stored : null;
+  });
 
   useEffect(() => {
     setLoading(true);
@@ -24,7 +29,14 @@ export function useCollection(name, { sort, orderByField, limitTo, mapDoc } = {}
     }
     const unsubscribe = onSnapshot(
       ref,
+      { includeMetadataChanges: true },
       (snap) => {
+        setFromCache(snap.metadata.fromCache);
+        if (!snap.metadata.fromCache) {
+          const syncedAt = Date.now();
+          localStorage.setItem(`smartdock:last-sync:${name}`, String(syncedAt));
+          setLastSyncedAt(syncedAt);
+        }
         let rows = snap.docs.map((d) => {
           const data = { id: d.id, ...d.data() };
           return mapDoc ? mapDoc(data) : data;
@@ -43,5 +55,5 @@ export function useCollection(name, { sort, orderByField, limitTo, mapDoc } = {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, orderByField, limitTo]);
 
-  return { docs, loading, error };
+  return { docs, loading, error, fromCache, lastSyncedAt };
 }

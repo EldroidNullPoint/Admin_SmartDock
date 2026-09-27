@@ -12,6 +12,8 @@ const FILTERS = [
   ["overdue", "Overdue"],
   ["flagged", "Flagged"],
   ["no_card", "No RFID card"],
+  ["pending", "Pending review"],
+  ["suspended", "Suspended"],
 ];
 
 export default function BorrowersPage() {
@@ -49,6 +51,10 @@ export default function BorrowersPage() {
           return u.flagged;
         case "no_card":
           return !u.rfidCardUid;
+        case "pending":
+          return u.accountStatus === "REGISTERED_PENDING_VERIFICATION";
+        case "suspended":
+          return u.accountStatus === "SUSPENDED";
         default:
           return true;
       }
@@ -66,7 +72,7 @@ export default function BorrowersPage() {
         <div>
           <h1>Borrowers</h1>
           <p className="sub">
-            {users.length} registered · {users.filter((u) => u.rfidCardUid).length} with an RFID card · {users.filter((u) => u.flagged).length} flagged
+            {users.length} accounts · {users.filter((u) => u.accountStatus === "REGISTERED_PENDING_VERIFICATION").length} pending review · {users.filter((u) => u.rfidCardUid && u.rfidStatus === "ACTIVE").length} active RFID cards
           </p>
         </div>
       </div>
@@ -97,7 +103,7 @@ export default function BorrowersPage() {
                 <th>Borrower</th>
                 <th>RFID card</th>
                 <th>Holding</th>
-                <th>Status</th>
+                <th>Account</th>
                 <th>Sign-in</th>
                 <th>Joined</th>
               </tr>
@@ -127,7 +133,12 @@ export default function BorrowersPage() {
                         </span>
                       )}
                     </td>
-                    <td>{u.flagged ? <span className="pill pill-overdue">Flagged</span> : <span className="pill pill-available">Good standing</span>}</td>
+                    <td>
+                      <span className={`pill ${u.accountStatus === "REGISTERED_PENDING_VERIFICATION" ? "pill-due-soon" : u.accountStatus === "REJECTED" || u.accountStatus === "SUSPENDED" ? "pill-overdue" : "pill-available"}`}>
+                        {u.accountStatus.replaceAll("_", " ")}
+                      </span>
+                      {u.flagged && <span className="pill pill-overdue" style={{ marginLeft: 6 }}>Flagged</span>}
+                    </td>
                     <td className="muted">{u.provider === "google.com" ? "Google" : "E-mail"}</td>
                     <td className="muted">{formatDate(u.createdAt)}</td>
                   </tr>

@@ -29,6 +29,12 @@ const mapUser = (d) => ({
   flagged: d.flagged === true,
   flagReason: d.flagReason || "",
   flaggedAt: num(d.flaggedAt),
+  accountStatus: d.accountStatus || (d.rfidCardUid ? "ACTIVE" : "REGISTERED_PENDING_VERIFICATION"),
+  accountStatusReason: d.accountStatusReason || "",
+  accountStatusUpdatedAt: num(d.accountStatusUpdatedAt),
+  rfidStatus: d.rfidStatus || (d.rfidCardUid ? "ACTIVE" : "NONE"),
+  rfidStatusReason: d.rfidStatusReason || "",
+  rfidAssignedAt: num(d.rfidAssignedAt),
 });
 
 const mapTransaction = (d) => ({
@@ -107,6 +113,40 @@ export function useTransactions(limitTo = 1000) {
     mapDoc: mapTransaction,
     orderByField: "timestamp",
     limitTo,
+  });
+}
+
+export function useAdminActions(limitTo = 200) {
+  return useCollection("adminActions", {
+    mapDoc: (d) => ({
+      ...d,
+      action: d.action || "",
+      actorUid: d.actorUid || "",
+      actorEmail: d.actorEmail || "",
+      targetType: d.targetType || "",
+      targetId: d.targetId || "",
+      reason: d.reason || "",
+      timestamp: num(d.timestamp),
+    }),
+    orderByField: "timestamp",
+    limitTo,
+  });
+}
+
+export function useExtensionRequests() {
+  return useCollection("extensionRequests", {
+    mapDoc: (d) => ({
+      ...d,
+      borrowerUid: d.uid || d.borrowerUid || "",
+      equipmentId: d.equipmentId || "",
+      reason: d.reason || "",
+      decision: (d.status || d.decision || "pending").toUpperCase(),
+      requestedDurationMinutes: num(d.requestedMinutes ?? d.requestedDurationMinutes),
+      requestedAt: num(d.requestedAt),
+      currentDueAt: num(d.currentDueAt),
+      reviewedAt: num(d.reviewedAt),
+    }),
+    sort: (a, b) => a.requestedAt - b.requestedAt,
   });
 }
 

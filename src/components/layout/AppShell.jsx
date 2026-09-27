@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useAlertCount, useEquipment, useTransactions } from "../../hooks/useData";
 import {
   IconAlert,
   IconBox,
+  IconClock,
   IconDashboard,
   IconHistory,
   IconLogout,
   IconMenu,
   IconPeople,
+  IconSettings,
 } from "../ui/Icons";
 
 const NAV = [
@@ -18,6 +20,8 @@ const NAV = [
   { to: "/borrowers", label: "Borrowers", icon: IconPeople },
   { to: "/history", label: "History", icon: IconHistory },
   { to: "/alerts", label: "Alerts", icon: IconAlert },
+  { to: "/extension-requests", label: "Extensions", icon: IconClock },
+  { to: "/policy", label: "Borrowing policy", icon: IconSettings },
 ];
 
 const TITLES = {
@@ -26,30 +30,67 @@ const TITLES = {
   "/borrowers": "Borrowers",
   "/history": "Borrowing history",
   "/alerts": "Alerts",
+  "/extension-requests": "Extension requests",
+  "/policy": "Borrowing policy",
 };
 
 export default function AppShell() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("smartdock-sidebar-collapsed") === "true");
   const location = useLocation();
-  const { stats, now } = useEquipment();
-  const { docs: transactions } = useTransactions(200);
+  const equipmentState = useEquipment();
+  const { stats, now } = equipmentState;
+  const transactionState = useTransactions(200);
+  const { docs: transactions } = transactionState;
   const alertCount = useAlertCount(stats, transactions, now);
+  const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
+
+  useEffect(() => {
+    const updateOnline = () => setBrowserOnline(navigator.onLine);
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("offline", updateOnline);
+    return () => {
+      window.removeEventListener("online", updateOnline);
+      window.removeEventListener("offline", updateOnline);
+    };
+  }, []);
+
+  const cloudError = equipmentState.error || transactionState.error;
+  const usingCache = equipmentState.fromCache || transactionState.fromCache;
+  const cloudState = !browserOnline ? "offline" : cloudError ? "error" : usingCache ? "syncing" : "live";
+  const syncTimes = [equipmentState.lastSyncedAt, transactionState.lastSyncedAt].filter(Boolean);
+  const lastSyncedAt = syncTimes.length ? Math.min(...syncTimes) : null;
 
   const base = "/" + (location.pathname.split("/")[1] || "");
   const title = TITLES[base] || "SmartDock";
   const email = user?.email || "";
 
+  const toggleSidebar = () => {
+    setCollapsed((value) => {
+      localStorage.setItem("smartdock-sidebar-collapsed", String(!value));
+      return !value;
+    });
+  };
+
   return (
-    <div className="shell">
+    <div className={`shell${collapsed ? " sidebar-collapsed" : ""}`}>
       {open && <div className="sidebar-scrim" onClick={() => setOpen(false)} />}
       <aside className={`sidebar${open ? " open" : ""}`}>
         <div className="brand">
           <img src="/logo.jpg" alt="SmartDock" />
-          <div>
+          <div className="brand-copy">
             <div className="name">SmartDock</div>
             <div className="role">Administrator</div>
           </div>
+          <button
+            className="btn btn-ghost btn-icon sidebar-toggle"
+            onClick={toggleSidebar}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            <IconMenu />
+          </button>
         </div>
         <nav>
           {NAV.map(({ to, label, icon, end }) => {
@@ -63,7 +104,7 @@ export default function AppShell() {
               onClick={() => setOpen(false)}
             >
               <Icon />
-              {label}
+              <span className="nav-label">{label}</span>
               {to === "/alerts" && alertCount > 0 && <span className="badge">{alertCount}</span>}
             </NavLink>
             );
@@ -92,6 +133,26 @@ export default function AppShell() {
             Log out
           </button>
         </header>
+        {cloudState !== "live" && (
+          <div className={`connection-banner ${cloudState}`} role={cloudState === "error" ? "alert" : "status"}>
+            <div>
+              <strong>
+                {cloudState === "offline" && "Browser offline"}
+                {cloudState === "error" && "Cloud data unavailable"}
+                {cloudState === "syncing" && "Connecting to Firestore"}
+              </strong>
+              <span>
+                {cloudState === "offline" && " Data shown may be stale."}
+                {cloudState === "error" && " Live updates have stopped; data shown may be stale."}
+                {cloudState === "syncing" && " Showing cached data, if available."}
+                {lastSyncedAt ? ` Last confirmed sync: ${new Date(lastSyncedAt).toLocaleString()}.` : " No server sync confirmed in this browser yet."}
+              </span>
+            </div>
+            <button className="btn btn-outline btn-sm" onClick={() => window.location.reload()}>
+              Retry
+            </button>
+          </div>
+        )}
         <main className="content">
           <Outlet />
         </main>

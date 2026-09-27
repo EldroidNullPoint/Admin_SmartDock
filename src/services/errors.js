@@ -11,6 +11,14 @@ export function friendlyError(err) {
   if (code === "NOT_FOUND") return "That document no longer exists.";
   if (code === "ALREADY_EXISTS") return "A box with that id already exists.";
   if (code === "IS_BORROWED") return "Return the item before deleting its box.";
+  if (code === "RFID_IN_USE") return "That RFID UID is already active on another borrower.";
+  if (code === "ACCOUNT_NOT_APPROVED") return "Approve the borrower before assigning an RFID card.";
+  if (code === "INVALID_RFID") return "Enter a valid RFID UID.";
+  if (code === "INVALID_AUDIT_REASON") return "Enter a reason between 5 and 500 characters.";
+  if (code === "EXTENSION_ALREADY_REVIEWED") return "Another administrator has already reviewed this request.";
+  if (code === "EXTENSION_LOAN_NOT_ACTIVE") return "This loan has ended or no longer belongs to the requester; the extension cannot be approved.";
+  if (code === "EXTENSION_LOAN_CHANGED") return "The loan due time changed after this request was submitted. Refresh and review the current request state.";
+  if (code === "INVALID_EXTENSION_DECISION") return "Enter a valid decision and a reason between 5 and 500 characters.";
   return err?.message || "Something went wrong. Please try again.";
 }
 

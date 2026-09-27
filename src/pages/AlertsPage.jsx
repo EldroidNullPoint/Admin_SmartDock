@@ -4,6 +4,7 @@ import { useEquipment, useNotifications, useTransactions, useUsers } from "../ho
 import { useToast } from "../context/ToastContext";
 import { escalateOverdue, logAlert, sendOverdueReminder } from "../services/alertService";
 import { forceReturn } from "../services/equipmentService";
+import ManualReturnModal from "../components/equipment/ManualReturnModal";
 import { friendlyError } from "../services/errors";
 import { dueLabel, formatDateTime, fullName, isEscalated, notificationId, NOTIF_OVERDUE, TXN_ALERT, TXN_OVERDUE, GRACE_PERIOD_MS, duration } from "../utils/loan";
 import { ConfirmDialog, EmptyState, EquipmentThumb, ErrorCard, Modal, PageLoading, Spinner } from "../components/ui";
@@ -181,13 +182,11 @@ export default function AlertsPage() {
       </div>
 
       {modal?.kind === "return" && (
-        <ConfirmDialog
-          title={`Mark ${modal.item.name} as returned?`}
-          message={`Clears the overdue loan held by ${modal.item.borrowedByName || "the borrower"}, logs a return and notifies them. Only do this once the item is physically back in Box ${modal.item.boxNumber}.`}
-          confirmLabel="Mark returned"
+        <ManualReturnModal
+          item={modal.item}
           busy={busyId === modal.item.id}
           onClose={() => setModal(null)}
-          onConfirm={() => run(modal.item.id, () => forceReturn(modal.item.id), `${modal.item.name} is available again.`)}
+          onConfirm={(reason) => run(modal.item.id, () => forceReturn(modal.item.id, reason), `${modal.item.name} is available again.`)}
         />
       )}
       {modal?.kind === "escalate" && (

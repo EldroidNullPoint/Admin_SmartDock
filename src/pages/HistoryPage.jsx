@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useEquipment, useTransactions } from "../hooks/useData";
+import { useAdminActions, useEquipment, useTransactions } from "../hooks/useData";
 import { formatDateTime } from "../utils/loan";
 import { downloadText, toCsv } from "../utils/csv";
 import { EmptyState, ErrorCard, PageLoading, TypePill } from "../components/ui";
@@ -19,6 +19,7 @@ const endOfDay = (s) => (s ? new Date(`${s}T23:59:59.999`).getTime() : Infinity)
 
 export default function HistoryPage() {
   const { docs: transactions, loading, error } = useTransactions();
+  const { docs: adminActions, error: adminActionsError } = useAdminActions();
   const { docs: equipment } = useEquipment();
   const [type, setType] = useState("all");
   const [box, setBox] = useState("all");
@@ -176,6 +177,55 @@ export default function HistoryPage() {
           </table>
         </div>
       )}
+
+      <section className="mt-24">
+        <div className="card-header">
+          <div>
+            <div className="section-title">Administrator action audit</div>
+            <div className="section-sub">Immutable records of sensitive corrections and overrides</div>
+          </div>
+        </div>
+        {adminActionsError ? (
+          <div className="card-error">Could not load admin audit records. Check the published Firestore adminActions rules.</div>
+        ) : adminActions.length === 0 ? (
+          <div className="card-muted">No administrator overrides have been recorded.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Action</th>
+                  <th>Administrator</th>
+                  <th>Target</th>
+                  <th>Reason</th>
+                  <th>Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                {adminActions.map((action) => (
+                  <tr key={action.id}>
+                    <td className="muted" style={{ whiteSpace: "nowrap" }}>{formatDateTime(action.timestamp)}</td>
+                    <td className="bold">{action.action.replaceAll("_", " ")}</td>
+                    <td>{action.actorEmail || action.actorUid}</td>
+                    <td>{action.targetType} · {action.targetId}</td>
+                    <td>{action.reason}</td>
+                    <td className="muted">
+                      {auditState(action.previousState)} → {auditState(action.resultingState)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
   );
+}
+
+function auditState(state = {}) {
+  const fields = ["accountStatus", "rfidStatus", "rfidCardUid", "status", "flagged", "borrowingEnabled"];
+  const entries = fields.filter((field) => state[field] !== undefined).map((field) => `${field}: ${state[field] || "none"}`);
+  return entries.join(" · ") || "Recorded";
 }

@@ -4,17 +4,16 @@
 import {
   collection,
   deleteField,
-  deleteDoc,
   doc,
   getDoc,
   runTransaction,
-  setDoc,
-  updateDoc,
   writeBatch,
 } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import {
   NOTIF_RETURN,
+  STATUS_AVAILABLE,
+  STATUS_BORROWED,
   TXN_RETURN,
   eventNotification,
   notificationId,
@@ -22,34 +21,102 @@ import {
   transactionDoc,
 } from "../utils/loan";
 import { boxId } from "../utils/validators";
-import { SEED_EQUIPMENT, newBoxDoc } from "../utils/seedEquipment";
 import { compressEquipmentImage } from "../utils/equipmentImageUpload";
+import { EQUIPMENT_STATUS } from "../config/operations";
 
 const ref = (id) => doc(db, "equipment", id);
 
-export async function addBox({ name, category, boxNumber, imageFile }) {
+function auditRecord(action, targetId, reason, previousState, resultingState, now = Date.now()) {
+  return {
+    action,
+    actorUid: auth.currentUser?.uid || "",
+    actorEmail: auth.currentUser?.email || "",
+    targetType: "equipment",
+    targetId,
+    reason,
+    previousState,
+    resultingState,
+    timestamp: now,
+  };
+}
+
+const EDITABLE_STATUSES = new Set([
+  EQUIPMENT_STATUS.AVAILABLE,
+  EQUIPMENT_STATUS.MAINTENANCE,
+  EQUIPMENT_STATUS.MISSING,
+  EQUIPMENT_STATUS.INACTIVE,
+]);
+
+/** Shape of a brand-new, empty box (accepted by the equipment create rule). */
+const newBoxDoc = (name, category, boxNumber, status, allowedDurationMinutes, deviceId, now, itemId, itemTagUid) => ({
+  name,
+  category,
+  boxNumber: Number(boxNumber),
+  status,
+  borrowedBy: "",
+  borrowedByName: "",
+  borrowedAt: 0,
+  dueAt: 0,
+  allowedDurationMinutes: Number(allowedDurationMinutes) || 0,
+  deviceId: (deviceId || "").trim(),
+  itemId: (itemId || "").trim(),
+  itemTagUid: (itemTagUid || "").trim(),
+  lastUpdatedAt: now,
+  createdAt: now,
+  updatedAt: now,
+});
+
+export async function addBox({ name, category, boxNumber, imageFile, status, allowedDurationMinutes, deviceId, itemId, itemTagUid }) {
   const id = boxId(boxNumber);
   const existing = await getDoc(ref(id));
   if (existing.exists()) throw new Error("ALREADY_EXISTS");
+  const nextStatus = EDITABLE_STATUSES.has(status) ? status : EQUIPMENT_STATUS.AVAILABLE;
   const imageData = imageFile ? await compressEquipmentImage(imageFile) : null;
-  await setDoc(ref(id), {
-    ...newBoxDoc(name.trim(), category, boxNumber),
+  const now = Date.now();
+  const body = {
+    ...newBoxDoc(name.trim(), category.trim(), boxNumber, nextStatus, allowedDurationMinutes, deviceId, now, itemId, itemTagUid),
     ...(imageData ? { imageData } : {}),
-  });
+  };
+  const batch = writeBatch(db);
+  batch.set(ref(id), body);
+  batch.set(
+    doc(collection(db, "adminActions")),
+    auditRecord(
+      "equipment_created",
+      id,
+      "Equipment created via the admin dashboard.",
+      {},
+      { name: body.name, category: body.category, boxNumber: body.boxNumber, status: body.status, itemId: body.itemId },
+      now,
+    ),
+  );
+  await batch.commit();
   return id;
 }
 
-export async function editBox(id, { name, category, boxNumber, imageFile, removeImage }) {
+export async function editBox(id, { name, category, boxNumber, imageFile, removeImage, status, allowedDurationMinutes, deviceId, itemId, itemTagUid }) {
   const equipmentRef = ref(id);
   const current = await getDoc(equipmentRef);
   if (!current.exists()) throw new Error("NOT_FOUND");
+  const currentData = current.data();
 
   const imageData = imageFile ? await compressEquipmentImage(imageFile) : null;
+  const now = Date.now();
   const updates = {
     name: name.trim(),
-    category,
+    category: category.trim(),
     boxNumber: Number(boxNumber),
+    allowedDurationMinutes: Number(allowedDurationMinutes) || 0,
+    deviceId: (deviceId || "").trim(),
+    itemId: (itemId || "").trim(),
+    itemTagUid: (itemTagUid || "").trim(),
+    updatedAt: now,
   };
+  // A borrowed box's status is owned by the borrow/return flow. Only allow
+  // administrative status changes when the item is not currently on loan.
+  if (currentData.status !== EQUIPMENT_STATUS.BORROWED && EDITABLE_STATUSES.has(status)) {
+    updates.status = status;
+  }
   if (imageData) {
     updates.imageData = imageData;
     updates.imageUrl = deleteField();
@@ -60,12 +127,115 @@ export async function editBox(id, { name, category, boxNumber, imageFile, remove
     updates.imagePath = deleteField();
   }
 
-  await updateDoc(equipmentRef, updates);
+  const batch = writeBatch(db);
+  batch.update(equipmentRef, updates);
+  batch.set(
+    doc(collection(db, "adminActions")),
+    auditRecord(
+      "equipment_updated",
+      id,
+      "Equipment updated via the admin dashboard.",
+      {
+        name: currentData.name || "",
+        category: currentData.category || "",
+        boxNumber: currentData.boxNumber || 0,
+        status: currentData.status || "",
+        allowedDurationMinutes: currentData.allowedDurationMinutes || 0,
+        deviceId: currentData.deviceId || "",
+        itemId: currentData.itemId || "",
+      },
+      {
+        name: updates.name,
+        category: updates.category,
+        boxNumber: updates.boxNumber,
+        status: updates.status || currentData.status || "",
+        allowedDurationMinutes: updates.allowedDurationMinutes,
+        deviceId: updates.deviceId,
+        itemId: updates.itemId,
+        imageChanged: Boolean(imageData || removeImage),
+      },
+      now,
+    ),
+  );
+  await batch.commit();
 }
 
-export async function deleteBox(equipment) {
-  if (equipment.status === "borrowed") throw new Error("IS_BORROWED");
-  await deleteDoc(ref(equipment.id));
+/** Restrict several boxes at once after critical/high incidents. */
+export async function restrictBoxes(equipmentIds, reason) {
+  const ids = [...new Set(equipmentIds.filter(Boolean))];
+  if (ids.length === 0) return 0;
+  const normalizedReason = (reason || "Affected boxes restricted after security incidents.").trim();
+  if (normalizedReason.length < 5) throw new Error("INVALID_AUDIT_REASON");
+  const now = Date.now();
+  const batch = writeBatch(db);
+  ids.forEach((id) => {
+    batch.update(ref(id), { status: EQUIPMENT_STATUS.MAINTENANCE, updatedAt: now });
+  });
+  batch.set(
+    doc(collection(db, "adminActions")),
+    auditRecord(
+      "equipment_updated",
+      "bulk",
+      normalizedReason,
+      { count: ids.length },
+      { status: EQUIPMENT_STATUS.MAINTENANCE, source: "incident_bulk_restrict" },
+      now,
+    ),
+  );
+  await batch.commit();
+  return ids.length;
+}
+
+/** Restrict or restore a box from an incident review. */
+export async function setEquipmentStatus(equipmentId, status, reason) {
+  if (!EDITABLE_STATUSES.has(status)) throw new Error("INVALID_EQUIPMENT_STATUS");
+  const normalizedReason = (reason || "Status changed from incident review.").trim();
+  if (normalizedReason.length < 5) throw new Error("INVALID_AUDIT_REASON");
+  const equipmentRef = ref(equipmentId);
+  const current = await getDoc(equipmentRef);
+  if (!current.exists()) throw new Error("NOT_FOUND");
+  const currentData = current.data();
+  if (currentData.status === EQUIPMENT_STATUS.BORROWED) throw new Error("IS_BORROWED");
+
+  const now = Date.now();
+  const batch = writeBatch(db);
+  batch.update(equipmentRef, { status, updatedAt: now });
+  batch.set(
+    doc(collection(db, "adminActions")),
+    auditRecord(
+      "equipment_updated",
+      equipmentId,
+      normalizedReason,
+      { status: currentData.status || "" },
+      { status, source: "incident_review" },
+      now,
+    ),
+  );
+  await batch.commit();
+}
+
+export async function deleteBox(equipment) {  if (equipment.status === STATUS_BORROWED) throw new Error("IS_BORROWED");
+  const now = Date.now();
+  const batch = writeBatch(db);
+  batch.delete(ref(equipment.id));
+  batch.set(
+    doc(collection(db, "adminActions")),
+    auditRecord(
+      "equipment_deleted",
+      equipment.id,
+      "Equipment deleted via the admin dashboard.",
+      {
+        name: equipment.name || "",
+        category: equipment.category || "",
+        boxNumber: equipment.boxNumber || 0,
+        status: equipment.status || "",
+        deviceId: equipment.deviceId || "",
+      },
+      {},
+      now,
+    ),
+  );
+  await batch.commit();
 }
 
 /**
@@ -83,13 +253,18 @@ export async function forceReturn(equipmentId, reason) {
     const snap = await tx.get(ref(equipmentId));
     if (!snap.exists()) throw new Error("NOT_FOUND");
     const current = { id: snap.id, ...snap.data() };
-    if (current.status !== "borrowed") throw new Error("NOT_BORROWED");
+    if (current.status !== STATUS_BORROWED) throw new Error("NOT_BORROWED");
 
     const now = Date.now();
     tx.update(ref(equipmentId), returnUpdate());
     tx.set(
       doc(collection(db, "transactions")),
-      transactionDoc(current, current.borrowedBy, current.borrowedByName, TXN_RETURN, now),
+      transactionDoc(current, current.borrowedBy, current.borrowedByName, TXN_RETURN, now, {
+        source: "web",
+        sessionId: `admin_return_${current.id}_${now}`,
+        deviceId: current.deviceId || "",
+        note: `Manual return by administrator: ${normalizedReason}`,
+      }),
     );
     tx.set(doc(collection(db, "adminActions")), {
       action: "manual_return",
@@ -104,7 +279,7 @@ export async function forceReturn(equipmentId, reason) {
         borrowedAt: current.borrowedAt,
         dueAt: current.dueAt,
       },
-      resultingState: { status: "available", borrowerUid: "" },
+      resultingState: { status: STATUS_AVAILABLE, borrowerUid: "" },
       timestamp: now,
     });
     if (current.borrowedBy) {
@@ -116,11 +291,4 @@ export async function forceReturn(equipmentId, reason) {
     }
     return current;
   });
-}
-
-/** Creates the 10 sample boxes (same as "Add sample equipment" on the phone). */
-export async function seedEquipment() {
-  const batch = writeBatch(db);
-  SEED_EQUIPMENT.forEach(({ id, ...data }) => batch.set(ref(id), data));
-  await batch.commit();
 }

@@ -1,6 +1,4 @@
 // Port of Validators.kt (RFID) plus small helpers the dashboard needs.
-export const CATEGORIES = ["Audio Visual", "IT Equipment", "Accessories"];
-
 /** Blank is allowed (no card linked). Otherwise 4–32 chars of alphanumerics
  *  with optional space, colon or dash separators, e.g. "04 A3 2B 1C". */
 export function isValidRfidUid(value) {
@@ -11,7 +9,8 @@ export function isValidRfidUid(value) {
   return /[A-Za-z0-9]/.test(v);
 }
 
-export const normalizeRfidUid = (value) => (value || "").trim().toUpperCase();
+export const normalizeRfidUid = (value) =>
+  (value || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 
 export function isValidName(value) {
   const v = (value || "").trim();

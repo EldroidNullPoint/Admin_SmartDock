@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { dueState, isOverdue } from "../../utils/loan";
-import { imageFor, PLACEHOLDER_IMAGE } from "../../utils/equipmentImages";
+import { useLoanHelpers } from "../../hooks/policyContext";
+import { EQUIPMENT_PLACEHOLDER_IMAGE } from "../../config/site";
+import { EQUIPMENT_STATUS } from "../../config/operations";
 import { IconClose, IconInbox } from "./Icons";
 
 export function Spinner({ light, sm }) {
@@ -44,9 +45,10 @@ export function EmptyState({ icon, title, hint, action }) {
  * (for the admin) Due soon; "Yours" is meaningless system-wide.
  */
 export function StatusPill({ equipment, now = Date.now(), large }) {
+  const { isOverdue, dueState } = useLoanHelpers();
   let cls = "pill-available";
   let label = "Available";
-  if (equipment.status === "borrowed") {
+  if (equipment.status === EQUIPMENT_STATUS.BORROWED) {
     if (isOverdue(equipment, now)) {
       cls = "pill-overdue";
       label = "Overdue";
@@ -57,6 +59,15 @@ export function StatusPill({ equipment, now = Date.now(), large }) {
       cls = "pill-borrowed";
       label = "Borrowed";
     }
+  } else if (equipment.status === EQUIPMENT_STATUS.MAINTENANCE) {
+    cls = "pill-dark";
+    label = "Maintenance";
+  } else if (equipment.status === EQUIPMENT_STATUS.MISSING) {
+    cls = "pill-overdue";
+    label = "Missing";
+  } else if (equipment.status === EQUIPMENT_STATUS.INACTIVE) {
+    cls = "pill-outline";
+    label = "Inactive";
   }
   return <span className={`pill ${cls}${large ? " pill-lg" : ""}`}>{label}</span>;
 }
@@ -67,6 +78,7 @@ const TYPE_PILL = {
   overdue: ["pill-overdue", "Overdue"],
   alert: ["pill-due-soon", "Alert"],
   due_soon: ["pill-due-soon", "Due soon"],
+  warning: ["pill-due-soon", "Warning"],
 };
 
 export function TypePill({ type }) {
@@ -75,17 +87,16 @@ export function TypePill({ type }) {
 }
 
 export function EquipmentThumb({ equipment, size = "" }) {
-  const fallbackImage = imageFor(equipment.name, equipment.category);
   return (
     <div className={`thumb ${size}`}>
       <img
-        src={equipment.imageData || equipment.imageUrl || fallbackImage}
+        src={equipment.imageData || equipment.imageUrl || EQUIPMENT_PLACEHOLDER_IMAGE}
         alt=""
         loading="lazy"
         onError={(e) => {
           if (e.currentTarget.dataset.fallbackApplied) return;
           e.currentTarget.dataset.fallbackApplied = "true";
-          e.currentTarget.src = equipment.imageData || equipment.imageUrl ? fallbackImage : PLACEHOLDER_IMAGE;
+          e.currentTarget.src = EQUIPMENT_PLACEHOLDER_IMAGE;
         }}
       />
     </div>

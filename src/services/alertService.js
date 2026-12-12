@@ -69,7 +69,10 @@ export async function escalateOverdue(equipment, reason) {
 /** Manual unauthorized-removal / security event (what the tower will log). */
 export async function logAlert({ equipment, user, note }) {
   await addDoc(collection(db, "transactions"), {
-    ...transactionDoc(equipment, user?.uid || "", user ? `${user.firstName} ${user.lastName}`.trim() : "", TXN_ALERT, Date.now()),
-    note: (note || "").trim(),
+    ...transactionDoc(equipment, user?.uid || "", user ? `${user.firstName} ${user.lastName}`.trim() : "", TXN_ALERT, Date.now(), {
+      source: "web",
+      deviceId: equipment.deviceId || "",
+      note: (note || "").trim(),
+    }),
   });
 }

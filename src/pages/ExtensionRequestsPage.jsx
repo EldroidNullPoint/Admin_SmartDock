@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useEquipment, useExtensionRequests, useUsers } from "../hooks/useData";
 import { decideExtension } from "../services/adminService";
 import { friendlyError } from "../services/errors";
-import { formatDateTime, fullName } from "../utils/loan";
+import { formatDateTime, fullName, STATUS_BORROWED } from "../utils/loan";
 import { EmptyState, ErrorCard, Modal, PageLoading, Spinner } from "../components/ui";
 import { IconClock } from "../components/ui/Icons";
 import { useToast } from "../context/ToastContext";
@@ -69,7 +69,7 @@ export default function ExtensionRequestsPage() {
               {pending.map((request) => {
                 const borrower = usersById.get(request.borrowerUid);
                 const item = equipmentById.get(request.equipmentId)
-                  || equipment.find((candidate) => candidate.borrowedBy === request.borrowerUid && candidate.status === "borrowed");
+                  || equipment.find((candidate) => candidate.borrowedBy === request.borrowerUid && candidate.status === STATUS_BORROWED);
                 return (
                   <tr key={request.id}>
                     <td>{borrower ? <Link to={`/borrowers/${borrower.uid}`}>{fullName(borrower)}</Link> : request.borrowerUid}</td>
@@ -104,7 +104,7 @@ export default function ExtensionRequestsPage() {
       {selected && (
         <Modal title="Review extension request" subtitle={`${selected.requestedDurationMinutes} additional minutes requested`} onClose={busy ? undefined : () => setSelected(null)}>
           <p>{selected.reason}</p>
-          <div className="meta mt-8">Current due time remains {formatDateTime(selected.currentDueAt || equipmentById.get(selected.equipmentId)?.dueAt || equipment.find((item) => item.borrowedBy === selected.borrowerUid && item.status === "borrowed")?.dueAt)} until backend validation applies an approved decision.</div>
+          <div className="meta mt-8">Current due time remains {formatDateTime(selected.currentDueAt || equipmentById.get(selected.equipmentId)?.dueAt || equipment.find((item) => item.borrowedBy === selected.borrowerUid && item.status === STATUS_BORROWED)?.dueAt)} until backend validation applies an approved decision.</div>
           <div className="field mt-16">
             <label htmlFor="extension-decision-reason">Decision reason</label>
             <textarea id="extension-decision-reason" className={`textarea${reasonError ? " invalid" : ""}`} value={reason} onChange={(event) => { setReason(event.target.value); setReasonError(""); }} maxLength={500} autoFocus />

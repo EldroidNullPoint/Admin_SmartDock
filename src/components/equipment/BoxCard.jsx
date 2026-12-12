@@ -1,8 +1,18 @@
 import { EquipmentThumb, StatusPill } from "../ui";
-import { dueLabel, formatDateTime, isOverdue } from "../../utils/loan";
+import { formatDateTime } from "../../utils/loan";
+import { useLoanHelpers } from "../../hooks/policyContext";
+import { EQUIPMENT_STATUS } from "../../config/operations";
+
+const IDLE_COPY = {
+  [EQUIPMENT_STATUS.AVAILABLE]: "In its box — ready to borrow",
+  [EQUIPMENT_STATUS.MAINTENANCE]: "In maintenance — not borrowable",
+  [EQUIPMENT_STATUS.MISSING]: "Reported missing — check the tower",
+  [EQUIPMENT_STATUS.INACTIVE]: "Inactive — not in service",
+};
 
 export default function BoxCard({ equipment, now, onClick }) {
-  const borrowed = equipment.status === "borrowed";
+  const { isOverdue, dueLabel } = useLoanHelpers();
+  const borrowed = equipment.status === EQUIPMENT_STATUS.BORROWED;
   const overdue = isOverdue(equipment, now);
   return (
     <div className={`box-card${overdue ? " is-overdue" : ""}`} onClick={() => onClick?.(equipment)}>
@@ -25,7 +35,7 @@ export default function BoxCard({ equipment, now, onClick }) {
             <span>Borrowed {formatDateTime(equipment.borrowedAt)}</span>
           </>
         ) : (
-          <span>In its box — ready to borrow</span>
+          <span>{IDLE_COPY[equipment.status] || "Status unknown"}</span>
         )}
       </div>
     </div>

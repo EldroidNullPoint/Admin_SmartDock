@@ -1,18 +1,29 @@
 // Firebase bootstrap for the SmartDock administrator dashboard.
-// Same project as the Android borrower app (eldroid-nullpoint).
+// Same project as the Android borrower app. Configuration lives in environment
+// variables (see .env.example) so no project identifiers are hardcoded here.
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyAyhHIxNn8FhmGnctZpYXg4mkv7wzWxv64",
-  authDomain: "eldroid-nullpoint.firebaseapp.com",
-  projectId: "eldroid-nullpoint",
-  storageBucket: "eldroid-nullpoint.firebasestorage.app",
-  messagingSenderId: "492442490277",
-  appId: "1:492442490277:web:a829581c01b09478c4444c",
-  measurementId: "G-GV52YPGFN3",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
+
+const missing = Object.entries(firebaseConfig)
+  .filter(([, value]) => !value)
+  .map(([key]) => key);
+
+if (missing.length > 0) {
+  throw new Error(
+    `Missing Firebase configuration: ${missing.join(", ")}. ` +
+      "Copy .env.example to .env and fill in the VITE_FIREBASE_* values.",
+  );
+}
 
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);

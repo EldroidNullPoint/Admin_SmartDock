@@ -10,7 +10,7 @@ import { db } from "../firebase";
  * options.orderByField / options.limitTo attach a single-field order+limit
  * (used for the unbounded transactions log only).
  */
-export function useCollection(name, { sort, orderByField, limitTo, mapDoc } = {}) {
+export function useCollection(name, { sort, filter, orderByField, limitTo, mapDoc } = {}) {
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -24,6 +24,7 @@ export function useCollection(name, { sort, orderByField, limitTo, mapDoc } = {}
     setLoading(true);
     setError(null);
     let ref = collection(db, name);
+    if (filter) ref = query(ref, filter);
     if (orderByField) {
       ref = query(ref, orderBy(orderByField, "desc"), ...(limitTo ? [limit(limitTo)] : []));
     }
@@ -53,7 +54,7 @@ export function useCollection(name, { sort, orderByField, limitTo, mapDoc } = {}
     );
     return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, orderByField, limitTo]);
+  }, [name, filter, orderByField, limitTo]);
 
   return { docs, loading, error, fromCache, lastSyncedAt };
 }

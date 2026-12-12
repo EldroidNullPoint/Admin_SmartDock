@@ -3,20 +3,18 @@ import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { friendlyAuthError } from "../services/errors";
 import { isValidEmail } from "../utils/validators";
+import { SITE } from "../config/site";
 import { Spinner } from "../components/ui";
 import { IconEye, IconEyeOff } from "../components/ui/Icons";
 
 export function AuthSide() {
   return (
     <div className="auth-side">
-      <img src="/logo.jpg" alt="" />
-      <h1>SmartDock Administrator</h1>
-      <p>
-        Real-time monitoring for the RFID-based equipment tower: every box, every borrower, every
-        alert — straight from Firebase.
-      </p>
+      <img src="/logo.png" alt="" />
+      <h1>{SITE.loginHeadline}</h1>
+      <p>{SITE.loginTagline}</p>
       <ul>
-        <li>Live status of all SmartDock boxes</li>
+        <li>Live status of all {SITE.name} boxes</li>
         <li>Borrower profiles and RFID card registration</li>
         <li>Complete borrow / return history</li>
         <li>Overdue escalation and unauthorized-removal alerts</li>

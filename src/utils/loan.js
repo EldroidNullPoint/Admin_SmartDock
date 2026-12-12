@@ -2,11 +2,10 @@
 // Every timestamp is a Unix epoch in milliseconds stored as a plain integer
 // (never a Firestore Timestamp) so the borrower app and the security rules
 // keep working with what the dashboard writes.
-
-export const LOAN_DURATION_MS = 24 * 60 * 60 * 1000;
-export const DUE_SOON_WINDOW_MS = 60 * 60 * 1000;
-/** FR-07: an overdue loan is escalated once it is this far past its due time. */
-export const GRACE_PERIOD_MS = 60 * 60 * 1000;
+//
+// Loan durations and grace periods are NOT defined here. They come from
+// appConfig/borrowingPolicy through useLoanHelpers() so the dashboard and the
+// backend share one source of truth.
 
 export const STATUS_AVAILABLE = "available";
 export const STATUS_BORROWED = "borrowed";
@@ -21,20 +20,20 @@ export const NOTIF_RETURN = "return";
 export const NOTIF_DUE_SOON = "due_soon";
 export const NOTIF_OVERDUE = "overdue";
 
-export const dueAtFor = (borrowedAt) => borrowedAt + LOAN_DURATION_MS;
+export const dueAtFor = (borrowedAt, loanDurationMs) => borrowedAt + loanDurationMs;
 
 export const isBorrowed = (e) => e?.status === STATUS_BORROWED;
 
 export const isOverdue = (e, now = Date.now()) =>
   isBorrowed(e) && e.dueAt > 0 && now > e.dueAt;
 
-export const isEscalated = (e, now = Date.now()) =>
-  isOverdue(e, now) && now - e.dueAt > GRACE_PERIOD_MS;
+export const isEscalated = (e, now = Date.now(), gracePeriodMs = 0) =>
+  isOverdue(e, now) && now - e.dueAt > gracePeriodMs;
 
-export function dueState(dueAt, now = Date.now()) {
+export function dueState(dueAt, now = Date.now(), dueSoonWindowMs = 0) {
   if (!dueAt || dueAt <= 0) return "NO_DUE_DATE";
   if (now > dueAt) return "OVERDUE";
-  if (dueAt - now <= DUE_SOON_WINDOW_MS) return "DUE_SOON";
+  if (dueAt - now <= dueSoonWindowMs) return "DUE_SOON";
   return "DUE_LATER";
 }
 
@@ -50,8 +49,8 @@ export function duration(ms) {
   return `${minutes}m`;
 }
 
-export function dueLabel(dueAt, now = Date.now()) {
-  switch (dueState(dueAt, now)) {
+export function dueLabel(dueAt, now = Date.now(), dueSoonWindowMs = 0) {
+  switch (dueState(dueAt, now, dueSoonWindowMs)) {
     case "NO_DUE_DATE":
       return "No due time";
     case "OVERDUE":
@@ -92,23 +91,43 @@ export const returnUpdate = () => ({
   dueAt: 0,
 });
 
-/** Field update applied to equipment/{box} when a borrower takes the item. */
-export const borrowUpdate = (uid, userName, now) => ({
-  status: STATUS_BORROWED,
-  borrowedBy: uid,
-  borrowedByName: userName,
-  borrowedAt: now,
-  dueAt: dueAtFor(now),
-});
+const DEFAULT_TXN_STATUS = {
+  [TXN_BORROW]: "COMPLETED",
+  [TXN_RETURN]: "COMPLETED",
+  [TXN_OVERDUE]: "OVERDUE",
+  [TXN_ALERT]: "ALERT",
+};
 
 /** New transactions/{autoId} document. */
-export const transactionDoc = (equipment, uid, userName, type, now) => ({
+export const transactionDoc = (
+  equipment,
+  uid,
+  userName,
+  type,
+  now,
+  {
+    source = "",
+    status = DEFAULT_TXN_STATUS[type] || "",
+    sessionId = "",
+    deviceId = "",
+    imagePath = "",
+    imageStatus = "NOT_REQUIRED",
+    note = "",
+  } = {},
+) => ({
   uid: uid || "",
   userName: userName || "",
   equipmentId: equipment.id,
   equipmentName: equipment.name || "",
   boxNumber: Number(equipment.boxNumber) || 0,
   type,
+  status,
+  source,
+  sessionId,
+  deviceId,
+  imagePath,
+  imageStatus,
+  note,
   timestamp: now,
 });
 
@@ -139,7 +158,7 @@ export function eventNotification(equipment, uid, type, now) {
       uid,
       type,
       `Borrowed ${name}`,
-      `Taken from Box ${equipment.boxNumber}. Please return it by ${formatDateTime(dueAtFor(now))}.`,
+      `Taken from Box ${equipment.boxNumber}. Please return it by ${formatDateTime(equipment.dueAt)}.`,
       now,
     );
   }
@@ -162,7 +181,7 @@ export function reminderNotification(equipment, uid, type, now) {
       uid,
       type,
       `Overdue: ${name}`,
-      `${dueLabel(equipment.dueAt, now)}. Return it to Box ${equipment.boxNumber} as soon as possible.`,
+      `Overdue by ${duration(now - equipment.dueAt)}. Return it to Box ${equipment.boxNumber} as soon as possible.`,
       now,
     );
   }

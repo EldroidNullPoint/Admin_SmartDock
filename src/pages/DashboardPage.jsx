@@ -1,14 +1,13 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useEquipment, useTransactions, useUsers } from "../hooks/useData";
-import { useToast } from "../context/ToastContext";
-import { seedEquipment } from "../services/equipmentService";
-import { friendlyError } from "../services/errors";
+import { useDevices, useEquipment, useTransactions, useUsers } from "../hooks/useData";
+import { useIncidents } from "../hooks/useIncidents";
+import { ALERT_BADGE_WINDOW_HOURS } from "../config/policy";
+import { DEVICE_OFFLINE_AFTER_MINUTES, INCIDENT_STATUS } from "../config/operations";
 import { TXN_ALERT } from "../utils/loan";
 import BoxCard from "../components/equipment/BoxCard";
-import { EmptyState, ErrorCard, PageLoading, Spinner } from "../components/ui";
-import { IconAlert, IconBox } from "../components/ui/Icons";
-
+import { EmptyState, ErrorCard, PageLoading } from "../components/ui";
+import { IconBox, IconShield } from "../components/ui/Icons";
 function greeting(now) {
   const h = new Date(now).getHours();
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
@@ -16,28 +15,23 @@ function greeting(now) {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const toast = useToast();
   const { docs: equipment, stats, now, loading, error } = useEquipment();
   const { docs: users } = useUsers();
   const { docs: transactions } = useTransactions(200);
-  const [seeding, setSeeding] = useState(false);
+  const { incidents } = useIncidents();
+  const { docs: devices } = useDevices();
 
+  const alertWindowStart = now - ALERT_BADGE_WINDOW_HOURS * 60 * 60 * 1000;
   const alerts24h = useMemo(
-    () => transactions.filter((t) => t.type === TXN_ALERT && t.timestamp >= now - 86400000).length,
-    [transactions, now],
+    () => transactions.filter((t) => t.type === TXN_ALERT && t.timestamp >= alertWindowStart).length,
+    [transactions, alertWindowStart],
   );
-
-  const seed = async () => {
-    setSeeding(true);
-    try {
-      await seedEquipment();
-      toast.success("Created the 10 sample SmartDock boxes.");
-    } catch (err) {
-      toast.error(friendlyError(err));
-    } finally {
-      setSeeding(false);
-    }
-  };
+  const openIncidents = incidents.filter((incident) => {
+    const status = incident.review?.status || INCIDENT_STATUS.NEW;
+    return status === INCIDENT_STATUS.NEW || status === INCIDENT_STATUS.UNDER_REVIEW;
+  }).length;
+  const deviceWindow = DEVICE_OFFLINE_AFTER_MINUTES * 60 * 1000;
+  const onlineDevices = devices.filter((device) => device.lastSeenAt && now - device.lastSeenAt <= deviceWindow).length;
 
   if (loading) return <PageLoading />;
   if (error) return <ErrorCard error={error} />;
@@ -50,9 +44,9 @@ export default function DashboardPage() {
           <p className="sub">Live view of the SmartDock tower — updates the moment anything changes.</p>
         </div>
         <div className="actions">
-          <Link className="btn btn-outline" to="/alerts">
-            <IconAlert size={18} />
-            Alerts
+          <Link className="btn btn-outline" to="/incidents">
+            <IconShield size={18} />
+            Incidents
           </Link>
           <Link className="btn btn-primary" to="/equipment">
             <IconBox size={18} />
@@ -75,22 +69,27 @@ export default function DashboardPage() {
         <div className="stat-tile">
           <span className="label">Borrowed</span>
           <span className="value">{stats.borrowed}</span>
-          <span className="hint">{stats.dueSoon} due within the hour</span>
+          <span className="hint">{stats.dueSoon} due soon</span>
         </div>
         <div className={`stat-tile${stats.overdue ? " tone-red" : ""}`}>
           <span className="label">Overdue</span>
           <span className="value">{stats.overdue}</span>
           <span className="hint">{stats.escalated} past the grace period</span>
         </div>
-        <div className={`stat-tile${alerts24h ? " tone-amber" : ""}`}>
-          <span className="label">Alerts (24 h)</span>
-          <span className="value">{alerts24h}</span>
-          <span className="hint">unauthorized removals</span>
+        <div className={`stat-tile${openIncidents ? " tone-amber" : ""}`}>
+          <span className="label">Open incidents</span>
+          <span className="value">{openIncidents}</span>
+          <span className="hint">{alerts24h} alert{alerts24h === 1 ? "" : "s"} in the last {ALERT_BADGE_WINDOW_HOURS} h</span>
         </div>
         <div className="stat-tile">
           <span className="label">Borrowers</span>
           <span className="value">{users.length}</span>
           <span className="hint">{users.filter((u) => u.rfidCardUid).length} with an RFID card</span>
+        </div>
+        <div className={`stat-tile${devices.length && onlineDevices === 0 ? " tone-red" : ""}`}>
+          <span className="label">Devices online</span>
+          <span className="value">{devices.length ? `${onlineDevices}/${devices.length}` : "—"}</span>
+          <span className="hint">{devices.length ? "last heartbeat check" : "no heartbeat received"}</span>
         </div>
       </div>
 
@@ -108,11 +107,11 @@ export default function DashboardPage() {
           <EmptyState
             icon={<IconBox size={24} />}
             title="No equipment has been registered"
-            hint="Create the 10 sample boxes from the project spec, or add boxes one by one on the Equipment page."
+            hint="Add boxes from the Equipment page; they will appear here as soon as they exist in Firestore."
             action={
-              <button className="btn btn-primary" onClick={seed} disabled={seeding}>
-                {seeding ? <Spinner sm light /> : "Add sample equipment"}
-              </button>
+              <Link className="btn btn-primary" to="/equipment">
+                Go to Equipment
+              </Link>
             }
           />
         ) : (

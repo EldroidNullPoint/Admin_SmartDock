@@ -1,31 +1,33 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useEquipment } from "../hooks/useData";
+import { useLoanHelpers } from "../hooks/policyContext";
 import { useToast } from "../context/ToastContext";
-import { addBox, deleteBox, editBox, forceReturn, seedEquipment } from "../services/equipmentService";
+import { addBox, deleteBox, editBox, forceReturn } from "../services/equipmentService";
 import { friendlyError } from "../services/errors";
-import { dueLabel, dueState, formatDateTime, isOverdue } from "../utils/loan";
-import { CATEGORIES } from "../utils/validators";
+import { formatDateTime } from "../utils/loan";
+import { EQUIPMENT_STATUS, EQUIPMENT_STATUS_FILTERS } from "../config/operations";
 import EquipmentFormModal from "../components/equipment/EquipmentFormModal";
 import ManualReturnModal from "../components/equipment/ManualReturnModal";
-import { ConfirmDialog, EmptyState, EquipmentThumb, ErrorCard, PageLoading, Spinner, StatusPill } from "../components/ui";
-import { IconBox, IconEdit, IconPlus, IconSearch, IconTrash, IconUndo } from "../components/ui/Icons";
-
-const STATUS_FILTERS = [
-  ["all", "All"],
-  ["available", "Available"],
-  ["borrowed", "Borrowed"],
-  ["due_soon", "Due soon"],
-  ["overdue", "Overdue"],
-];
+import { ConfirmDialog, EmptyState, EquipmentThumb, ErrorCard, PageLoading, StatusPill } from "../components/ui";
+import { IconBox, IconEdit, IconPlus, IconSearch, IconShield, IconTrash, IconUndo } from "../components/ui/Icons";
 
 export default function EquipmentPage() {
   const toast = useToast();
-  const { docs: equipment, loading, error, now } = useEquipment();
+  const { docs: equipment, stats, loading, error, now } = useEquipment();
+  const { isOverdue, dueState, dueLabel } = useLoanHelpers();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [category, setCategory] = useState("all");
   const [modal, setModal] = useState(null); // {kind:'add'} | {kind:'edit', item} | {kind:'delete', item} | {kind:'return', item}
   const [busy, setBusy] = useState(false);
+
+  // Categories are data: derive the filter options from the equipment records
+  // that actually exist instead of shipping a fixed list in the bundle.
+  const categories = useMemo(
+    () => [...new Set(equipment.map((e) => e.category).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [equipment],
+  );
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -33,19 +35,23 @@ export default function EquipmentPage() {
       if (q && !`${e.name} ${e.category} ${e.borrowedByName} box ${e.boxNumber} ${e.id}`.toLowerCase().includes(q)) return false;
       if (category !== "all" && e.category !== category) return false;
       switch (status) {
-        case "available":
-          return e.status !== "borrowed";
-        case "borrowed":
-          return e.status === "borrowed";
+        case EQUIPMENT_STATUS.AVAILABLE:
+          return e.status === EQUIPMENT_STATUS.AVAILABLE;
+        case EQUIPMENT_STATUS.BORROWED:
+          return e.status === EQUIPMENT_STATUS.BORROWED;
         case "due_soon":
-          return e.status === "borrowed" && dueState(e.dueAt, now) === "DUE_SOON";
+          return e.status === EQUIPMENT_STATUS.BORROWED && dueState(e.dueAt, now) === "DUE_SOON";
         case "overdue":
           return isOverdue(e, now);
+        case EQUIPMENT_STATUS.MAINTENANCE:
+        case EQUIPMENT_STATUS.MISSING:
+        case EQUIPMENT_STATUS.INACTIVE:
+          return e.status === status;
         default:
           return true;
       }
     });
-  }, [equipment, search, status, category, now]);
+  }, [equipment, search, status, category, now, isOverdue, dueState]);
 
   const run = async (fn, successMessage) => {
     setBusy(true);
@@ -68,14 +74,13 @@ export default function EquipmentPage() {
       <div className="page-head">
         <div>
           <h1>Equipment</h1>
-          <p className="sub">Live status of every SmartDock box · {equipment.filter((e) => e.status !== "borrowed").length} of {equipment.length} available</p>
+          <p className="sub">Live status of every SmartDock box · {stats.available} of {stats.total} available</p>
         </div>
         <div className="actions">
-          {equipment.length === 0 && (
-            <button className="btn btn-outline" onClick={() => run(seedEquipment, "Created the 10 sample boxes.")} disabled={busy}>
-              {busy ? <Spinner sm /> : "Add sample equipment"}
-            </button>
-          )}
+          <Link className="btn btn-outline" to="/boxes">
+            <IconShield size={18} />
+            Box monitoring
+          </Link>
           <button className="btn btn-primary" onClick={() => setModal({ kind: "add" })}>
             <IconPlus size={18} />
             Add box
@@ -92,13 +97,13 @@ export default function EquipmentPage() {
         </div>
         <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="all">All categories</option>
-          {CATEGORIES.map((c) => (
+          {categories.map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>
         <div className="chip-row">
-          {STATUS_FILTERS.map(([k, label]) => (
-            <button key={k} className={`chip${status === k ? " active" : ""}`} onClick={() => setStatus(k)}>
+          {EQUIPMENT_STATUS_FILTERS.map(({ value, label }) => (
+            <button key={value} className={`chip${status === value ? " active" : ""}`} onClick={() => setStatus(value)}>
               {label}
             </button>
           ))}
@@ -109,7 +114,7 @@ export default function EquipmentPage() {
         <EmptyState
           icon={<IconBox size={24} />}
           title={equipment.length === 0 ? "No equipment registered" : "No boxes match these filters"}
-          hint={equipment.length === 0 ? "Add a box or create the sample set." : "Try clearing the search or status filter."}
+          hint={equipment.length === 0 ? "Add the first box to start monitoring the tower." : "Try clearing the search or status filter."}
         />
       ) : (
         <div className="table-wrap">
@@ -127,7 +132,7 @@ export default function EquipmentPage() {
             </thead>
             <tbody>
               {rows.map((e) => {
-                const borrowed = e.status === "borrowed";
+                const borrowed = e.status === EQUIPMENT_STATUS.BORROWED;
                 const overdue = isOverdue(e, now);
                 return (
                   <tr key={e.id}>
@@ -139,6 +144,7 @@ export default function EquipmentPage() {
                           <div className="title">{e.name}</div>
                           <div className="meta">
                             {e.category} · <span className="mono">{e.id}</span>
+                            {e.itemId ? <> · item <span className="mono">{e.itemId}</span></> : null}
                           </div>
                         </div>
                       </div>

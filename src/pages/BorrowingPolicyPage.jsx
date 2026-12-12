@@ -1,55 +1,51 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
+import { POLICY_SCHEMA_DEFAULTS } from "../config/policy";
 import { saveBorrowingPolicy } from "../services/adminService";
 import { friendlyError } from "../services/errors";
 import { useToast } from "../context/ToastContext";
 import { ErrorCard, PageLoading, Spinner } from "../components/ui";
 
-const DEFAULT_POLICY = {
-  timezone: "Asia/Manila",
-  allowedDays: [1, 2, 3, 4, 5],
-  openTime: "08:00",
-  borrowingCutoff: "16:30",
-  returnCutoff: "17:00",
-  holidays: [],
-  specialHours: [],
-  defaultMaxDurationMinutes: 180,
-  minimumBorrowMinutes: 30,
-  maxActiveLoansPerBorrower: 1,
-  overdueGraceMinutes: 60,
-  borrowingEnabled: true,
-  returnsEnabled: true,
-  extensionsEnabled: true,
-  allowedExtensionMinutes: [30, 60],
-  maxExtensionsPerLoan: 1,
-  latestExtensionRequestMinutesBeforeDue: 30,
-  allowOverdueExtensionRequests: false,
-};
 const WEEKDAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [7, "Sun"]];
 
 export default function BorrowingPolicyPage() {
   const toast = useToast();
-  const [policy, setPolicy] = useState(DEFAULT_POLICY);
+  const [policy, setPolicy] = useState(POLICY_SCHEMA_DEFAULTS);
   const [holidaysText, setHolidaysText] = useState("");
   const [specialHoursText, setSpecialHoursText] = useState("");
   const [reason, setReason] = useState("");
+  const [configured, setConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => onSnapshot(doc(db, "appConfig", "borrowingPolicy"), (snapshot) => {
     if (snapshot.exists()) {
-      const saved = { ...DEFAULT_POLICY, ...snapshot.data() };
+      const saved = { ...POLICY_SCHEMA_DEFAULTS, ...snapshot.data() };
       setPolicy(saved);
       setHolidaysText((saved.holidays || []).join(", "));
       setSpecialHoursText((saved.specialHours || []).map((entry) => `${entry.date}, ${entry.openTime}, ${entry.borrowingCutoff}, ${entry.returnCutoff}`).join("\n"));
+    } else {
+      setPolicy(POLICY_SCHEMA_DEFAULTS);
+      setHolidaysText("");
+      setSpecialHoursText("");
     }
+    setConfigured(snapshot.exists());
     setLoading(false);
   }, (listenerError) => {
     setError(listenerError);
     setLoading(false);
   }), []);
+
+  const timezones = useMemo(() => {
+    const supported = typeof Intl.supportedValuesOf === "function"
+      ? Intl.supportedValuesOf("timeZone")
+      : [];
+    return policy.timezone && !supported.includes(policy.timezone)
+      ? [policy.timezone, ...supported]
+      : supported;
+  }, [policy.timezone]);
 
   const setField = (field, value) => setPolicy((current) => ({ ...current, [field]: value }));
   const toggleDay = (day) => setField("allowedDays", policy.allowedDays.includes(day)
@@ -133,14 +129,22 @@ export default function BorrowingPolicyPage() {
       <div className="card-muted mb-16">
         Saving these values only publishes policy. The Firebase/backend and tower must read and enforce this document; the web UI alone cannot enforce borrowing hours or recalculate active loans.
       </div>
+      {!configured && (
+        <div className="card-error mb-16">
+          <strong>No borrowing policy is configured yet.</strong>{" "}
+          The values below are schema defaults. Review them and save once to create
+          <span className="mono"> appConfig/borrowingPolicy</span>, which the dashboard and backend will use from then on.
+        </div>
+      )}
       <form className="stack" onSubmit={save}>
         <section className="stack">
           <div className="section-title">Operating schedule</div>
           <div className="field">
             <label>School timezone</label>
             <select className="select" value={policy.timezone} onChange={(event) => setField("timezone", event.target.value)}>
-              <option value="Asia/Manila">Asia/Manila</option>
-              <option value="UTC">UTC</option>
+              {timezones.map((zone) => (
+                <option key={zone} value={zone}>{zone}</option>
+              ))}
             </select>
           </div>
           <div className="field">

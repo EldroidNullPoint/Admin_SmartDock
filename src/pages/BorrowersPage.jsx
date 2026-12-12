@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useEquipment, useTransactions, useUsers } from "../hooks/useData";
-import { formatDate, fullName, initials, isOverdue } from "../utils/loan";
+import { formatDate, fullName, initials } from "../utils/loan";
+import { useLoanHelpers } from "../hooks/policyContext";
 import BorrowerDrawer from "../components/borrowers/BorrowerDrawer";
 import { EmptyState, ErrorCard, PageLoading } from "../components/ui";
-import { IconPeople, IconSearch } from "../components/ui/Icons";
+import { IconClock, IconPeople, IconSearch } from "../components/ui/Icons";
 
 const FILTERS = [
   ["all", "All"],
@@ -22,6 +23,7 @@ export default function BorrowersPage() {
   const { docs: users, loading, error } = useUsers();
   const { docs: equipment, now } = useEquipment();
   const { docs: transactions } = useTransactions();
+  const { isOverdue } = useLoanHelpers();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
 
@@ -35,7 +37,7 @@ export default function BorrowersPage() {
       m.set(e.borrowedBy, cur);
     });
     return m;
-  }, [equipment, now]);
+  }, [equipment, now, isOverdue]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -74,6 +76,12 @@ export default function BorrowersPage() {
           <p className="sub">
             {users.length} accounts · {users.filter((u) => u.accountStatus === "REGISTERED_PENDING_VERIFICATION").length} pending review · {users.filter((u) => u.rfidCardUid && u.rfidStatus === "ACTIVE").length} active RFID cards
           </p>
+        </div>
+        <div className="actions">
+          <Link className="btn btn-outline" to="/extension-requests">
+            <IconClock size={18} />
+            Extension requests
+          </Link>
         </div>
       </div>
 

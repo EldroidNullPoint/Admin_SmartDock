@@ -2,65 +2,83 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ------------------------------------------------------------------
-    // SmartDock security rules: borrower app (Eldroid_NullPoint) +
-    // administrator web dashboard (this project).
-    //
-    // Shared rules for the Android borrower app and web admin dashboard.
-    // Borrower access is scoped to the signed-in user; admin workflows are
-    // authorized through admins/{uid}. Publish this complete ruleset to the
-    // shared Firebase project; do not replace it with one client's rules.
-    // ------------------------------------------------------------------
-
     function signedIn() {
       return request.auth != null;
     }
+
     function isMe(uid) {
       return signedIn() && request.auth.uid == uid;
     }
-    // An account is an administrator when admins/{uid} exists.
-    // Create that document by hand in the console (any field, e.g. createdAt).
+
+    // Admin status is determined by the existence of admins/{uid}.
     function isAdmin() {
       return signedIn()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
+
+    // Matches the firmware authentication identity from the supplied rules.
+    function isDevice() {
+      return signedIn()
+        && request.auth.token.email == 'smartdockadmin@gmail.com';
+    }
+
     function canBorrow() {
       let profilePath = /databases/$(database)/documents/users/$(request.auth.uid);
       let cardUid = get(profilePath).data.rfidCardUid;
       let cardPath = /databases/$(database)/documents/rfidCards/$(cardUid);
+
       return signedIn()
         && exists(profilePath)
-        && ((get(profilePath).data.accountStatus == 'ACTIVE'
+        && (
+          (
+            get(profilePath).data.accountStatus == 'ACTIVE'
             && get(profilePath).data.rfidStatus == 'ACTIVE'
             && get(profilePath).data.rfidCardUid is string
             && get(profilePath).data.rfidCardUid.size() > 0
             && exists(cardPath)
             && get(cardPath).data.borrowerUid == request.auth.uid
-            && get(cardPath).data.status == 'ACTIVE')
-          || (!get(profilePath).data.keys().hasAny(['accountStatus'])
+            && get(cardPath).data.status == 'ACTIVE'
+          )
+          ||
+          (
+            !get(profilePath).data.keys().hasAny(['accountStatus'])
             && !get(profilePath).data.keys().hasAny(['rfidStatus'])
             && get(profilePath).data.rfidCardUid is string
-            && get(profilePath).data.rfidCardUid.size() > 0));
+            && get(profilePath).data.rfidCardUid.size() > 0
+          )
+        );
     }
 
-    // ------------------------------------------------------------------
-    // admins/{uid} - marker documents. Readable only by the admin it names
-    // (so the dashboard can check its own status); never writable by clients.
-    // ------------------------------------------------------------------
+    // Admin marker documents. Create admins/{uid} manually in the console.
     match /admins/{userId} {
       allow read: if isMe(userId);
       allow write: if false;
     }
 
-    // Immutable audit entries for sensitive administrator overrides.
+    // Camera evidence is written by the monitor's Firebase Admin SDK.
+    match /cameraEvents/{eventId} {
+      allow read: if isAdmin();
+      allow write: if false;
+
+      match /evidence/{fileId} {
+        allow get: if isAdmin();
+        allow write: if false;
+      }
+    }
+
+    // Immutable audit entries for sensitive administrator actions.
     match /adminActions/{actionId} {
       allow read: if isAdmin();
+
       allow create: if isAdmin()
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.action in [
           'manual_return', 'account_status', 'rfid_assigned', 'rfid_replaced',
-          'rfid_lost', 'rfid_disabled', 'borrowing_policy_updated', 'extension_decision',
-          'borrower_flagged', 'borrower_unflagged'
+          'rfid_lost', 'rfid_disabled', 'borrowing_policy_updated',
+          'extension_decision', 'borrower_flagged', 'borrower_unflagged',
+          'incident_review', 'equipment_created', 'equipment_updated',
+          'equipment_deleted', 'notification_settings_updated',
+          'surveillance_viewed', 'maintenance_toggled'
         ]
         && request.resource.data.targetType is string
         && request.resource.data.targetId is string
@@ -70,81 +88,191 @@ service cloud.firestore {
         && request.resource.data.previousState is map
         && request.resource.data.resultingState is map
         && request.resource.data.timestamp is number;
+
       allow update, delete: if false;
     }
 
-    // ------------------------------------------------------------------
-    // users/{uid} - one profile per borrower.
-    // Borrower: own profile only. Admin: read everyone, and edit the
-    // staff-owned fields (name, RFID card, reminders, FR-07 flag).
-    // ------------------------------------------------------------------
+    // Borrower profiles. The firmware identity may read profiles to resolve RFID.
     match /users/{userId} {
       function adminEditableOnly() {
         return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'firstName', 'lastName', 'rfidCardUid', 'notificationsEnabled',
-          'flagged', 'flagReason', 'flaggedAt', 'accountStatus', 'accountStatusReason',
-          'accountStatusUpdatedAt', 'rfidStatus', 'rfidStatusReason', 'rfidStatusUpdatedAt',
-          'rfidAssignedAt'
+          'flagged', 'flagReason', 'flaggedAt', 'accountStatus',
+          'accountStatusReason', 'accountStatusUpdatedAt', 'rfidStatus',
+          'rfidStatusReason', 'rfidStatusUpdatedAt', 'rfidAssignedAt',
+          'wrongBoxWarnings', 'blockedReason', 'blockedAt'
         ])
-        && (!request.resource.data.keys().hasAny(['accountStatus'])
+        && (
+          !request.resource.data.keys().hasAny(['accountStatus'])
           || request.resource.data.accountStatus in [
-            'REGISTERED_PENDING_VERIFICATION', 'APPROVED_NO_RFID', 'RFID_ASSIGNED',
-            'ACTIVE', 'REJECTED', 'SUSPENDED', 'RFID_LOST', 'RFID_DISABLED', 'OVERDUE_RESTRICTED', 'INACTIVE'
-          ])
-        && (!request.resource.data.keys().hasAny(['rfidStatus'])
-          || request.resource.data.rfidStatus in ['NONE', 'ACTIVE', 'DISABLED', 'LOST', 'REPLACED']);
+            'REGISTERED_PENDING_VERIFICATION', 'APPROVED_NO_RFID',
+            'RFID_ASSIGNED', 'ACTIVE', 'REJECTED', 'SUSPENDED',
+            'RFID_LOST', 'RFID_DISABLED', 'OVERDUE_RESTRICTED', 'INACTIVE'
+          ]
+        )
+        && (
+          !request.resource.data.keys().hasAny(['rfidStatus'])
+          || request.resource.data.rfidStatus in [
+            'NONE', 'ACTIVE', 'DISABLED', 'LOST', 'REPLACED'
+          ]
+        );
       }
 
-      allow read: if isMe(userId) || isAdmin();
+      function deviceWarningOnly() {
+        return isDevice()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'wrongBoxWarnings', 'wrongBoxLastAt', 'wrongBoxLastBoxNumber',
+            'wrongBoxLastExpectedBoxNumber', 'accountStatus',
+            'accountStatusReason', 'accountStatusUpdatedAt',
+            'blockedReason', 'blockedAt'
+          ])
+          && request.resource.data.wrongBoxWarnings is number
+          && request.resource.data.wrongBoxWarnings >= 1
+          && request.resource.data.wrongBoxWarnings <= 3
+          && (
+            request.resource.data.get('accountStatus', '') == resource.data.get('accountStatus', '')
+            || (
+              request.resource.data.get('accountStatus', '') == 'SUSPENDED'
+              && request.resource.data.wrongBoxWarnings == 3
+              && request.resource.data.get('blockedReason', '') == 'WRONG_BOX_WARNINGS'
+            )
+          );
+      }
+
+      allow read: if isMe(userId) || isAdmin() || isDevice();
+
       allow create: if isMe(userId)
         && request.resource.data.uid == userId
         && request.resource.data.keys().hasOnly([
-          'uid', 'firstName', 'lastName', 'fullName', 'email', 'provider', 'rfidCardUid',
-          'notificationsEnabled', 'createdAt', 'accountStatus', 'rfidStatus'
+          'uid', 'firstName', 'lastName', 'fullName', 'email', 'provider',
+          'rfidCardUid', 'notificationsEnabled', 'createdAt',
+          'accountStatus', 'rfidStatus'
         ])
         && request.resource.data.firstName is string
         && request.resource.data.lastName is string
-        && (!request.resource.data.keys().hasAny(['fullName']) || request.resource.data.fullName is string)
+        && (
+          !request.resource.data.keys().hasAny(['fullName'])
+          || request.resource.data.fullName is string
+        )
         && request.resource.data.email is string
         && request.resource.data.provider in ['email', 'google.com']
         && request.resource.data.notificationsEnabled is bool
         && request.resource.data.createdAt is number
-        && (!request.resource.data.keys().hasAny(['accountStatus'])
-          || request.resource.data.accountStatus == 'REGISTERED_PENDING_VERIFICATION')
-        && (!request.resource.data.keys().hasAny(['rfidCardUid'])
-          || request.resource.data.rfidCardUid == '')
-        && (!request.resource.data.keys().hasAny(['rfidStatus'])
-          || request.resource.data.rfidStatus == 'NONE')
-        && (!request.resource.data.keys().hasAny(['flagged']) || request.resource.data.flagged == false);
-      allow update: if (isMe(userId)
+        && (
+          !request.resource.data.keys().hasAny(['accountStatus'])
+          || request.resource.data.accountStatus == 'REGISTERED_PENDING_VERIFICATION'
+        )
+        && (
+          !request.resource.data.keys().hasAny(['rfidCardUid'])
+          || request.resource.data.rfidCardUid == ''
+        )
+        && (
+          !request.resource.data.keys().hasAny(['rfidStatus'])
+          || request.resource.data.rfidStatus == 'NONE'
+        )
+        && (
+          !request.resource.data.keys().hasAny(['flagged'])
+          || request.resource.data.flagged == false
+        );
+
+      allow update: if (
+          isMe(userId)
           && request.resource.data.uid == userId
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'firstName', 'lastName', 'notificationsEnabled'
-          ]))
-        || (isAdmin() && adminEditableOnly());
+          ])
+        )
+        || (isAdmin() && adminEditableOnly())
+        || deviceWarningOnly();
+
       allow delete: if false;
     }
 
-    // Canonical card-to-borrower mapping. Card IDs are normalized RFID UIDs.
+    // Documents used by the ESP32 firmware for box state.
+    match /boxes/{boxId} {
+      allow read: if signedIn();
+      allow create, update: if isDevice();
+      allow delete: if false;
+    }
+
+    // ESP32 tower heartbeat (devices/{deviceId}), written by the firmware.
+    match /devices/{deviceId} {
+      allow read: if isAdmin();
+      allow create, update: if isDevice();
+      allow delete: if false;
+    }
+
+    // Global maintenance switch. Public read so the borrower app can block itself.
+    match /maintenance/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Live RFID tap sessions (15-second authorization window).
+    // The firmware opens/closes them; the borrower app reads its own session
+    // to show the remaining seconds.
+    match /rfidSessions/{uid} {
+      allow read: if isMe(uid) || isAdmin();
+      allow create, update: if isDevice();
+      allow delete: if false;
+    }
+
+    // Administrator notification preferences.
+    match /notificationSettings/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Hourly surveillance segment metadata (written by the camera service).
+    match /surveillanceSegments/{segmentId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Camera service heartbeat (written by the monitor with the Admin SDK).
+    match /cameraHealth/{cameraId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Administrator review of an incident. Source events stay append-only.
+    match /incidentReviews/{reviewId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.status in ['NEW', 'UNDER_REVIEW', 'ESCALATED', 'RESOLVED', 'DISMISSED']
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 1000
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt is number;
+      allow delete: if false;
+    }
+
+    // Canonical RFID card-to-borrower mapping.
+    // Admins manage cards; the firmware may read them to resolve a tap.
     match /rfidCards/{cardUid} {
       function validCardDocument() {
         return request.resource.data.uid == cardUid
           && request.resource.data.borrowerUid is string
-          && request.resource.data.status in ['ACTIVE', 'DISABLED', 'LOST', 'REPLACED']
+          && request.resource.data.status in [
+            'ACTIVE', 'DISABLED', 'LOST', 'REPLACED'
+          ]
           && request.resource.data.updatedAt is number;
       }
 
-      allow read: if isAdmin();
+      allow read: if isAdmin() || isDevice();
       allow create: if isAdmin() && validCardDocument();
-      allow update: if isAdmin() && validCardDocument()
-        && (resource.data.status != 'ACTIVE'
-          || resource.data.borrowerUid == request.resource.data.borrowerUid);
+      allow update: if isAdmin()
+        && validCardDocument()
+        && (
+          resource.data.status != 'ACTIVE'
+          || resource.data.borrowerUid == request.resource.data.borrowerUid
+        );
       allow delete: if false;
     }
 
-    // Shared policy is readable to signed-in clients; only admins may edit it.
+    // Shared borrowing policy.
     match /appConfig/{configId} {
       allow read: if signedIn();
+
       allow create, update: if isAdmin()
         && configId == 'borrowingPolicy'
         && request.resource.data.timezone is string
@@ -183,53 +311,86 @@ service cloud.firestore {
         && request.resource.data.allowOverdueExtensionRequests is bool
         && request.resource.data.updatedBy == request.auth.uid
         && request.resource.data.updatedAt is number;
+
       allow delete: if false;
     }
 
-    // Borrowers may submit requests for themselves; only admins can record a decision.
+    // Borrowers submit requests; admins record decisions.
     match /extensionRequests/{requestId} {
       allow read: if isAdmin()
-        || (signedIn() && (resource.data.uid == request.auth.uid
-          || resource.data.borrowerUid == request.auth.uid));
+        || (
+          signedIn()
+          && (
+            resource.data.uid == request.auth.uid
+            || resource.data.borrowerUid == request.auth.uid
+          )
+        );
+
       allow create: if signedIn()
-        && (request.resource.data.uid == request.auth.uid
-          || request.resource.data.borrowerUid == request.auth.uid)
-        && (request.resource.data.status == 'pending'
-          || request.resource.data.decision == 'PENDING')
-        && ((request.resource.data.keys().hasAny(['requestedMinutes'])
+        && (
+          request.resource.data.uid == request.auth.uid
+          || request.resource.data.borrowerUid == request.auth.uid
+        )
+        && (
+          request.resource.data.status == 'pending'
+          || request.resource.data.decision == 'PENDING'
+        )
+        && (
+          (
+            request.resource.data.keys().hasAny(['requestedMinutes'])
             && request.resource.data.requestedMinutes is number
-            && request.resource.data.requestedMinutes > 0)
-          || (request.resource.data.keys().hasAny(['requestedDurationMinutes'])
+            && request.resource.data.requestedMinutes > 0
+          )
+          || (
+            request.resource.data.keys().hasAny(['requestedDurationMinutes'])
             && request.resource.data.requestedDurationMinutes is number
-            && request.resource.data.requestedDurationMinutes > 0))
+            && request.resource.data.requestedDurationMinutes > 0
+          )
+        )
         && request.resource.data.reason is string
         && request.resource.data.reason.size() > 0
         && request.resource.data.requestedAt is number
-        && (!request.resource.data.keys().hasAny(['equipmentId']) || request.resource.data.equipmentId is string)
-        && (!request.resource.data.keys().hasAny(['currentDueAt']) || request.resource.data.currentDueAt is number);
+        && (
+          !request.resource.data.keys().hasAny(['equipmentId'])
+          || request.resource.data.equipmentId is string
+        )
+        && (
+          !request.resource.data.keys().hasAny(['currentDueAt'])
+          || request.resource.data.currentDueAt is number
+        );
+
       allow update: if isAdmin()
-        && (resource.data.status == 'pending' || resource.data.decision == 'PENDING')
+        && (
+          resource.data.status == 'pending'
+          || resource.data.decision == 'PENDING'
+        )
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'decision', 'decisionReason', 'reviewedBy', 'reviewedByEmail', 'reviewedAt'
+          'status', 'decision', 'decisionReason',
+          'reviewedBy', 'reviewedByEmail', 'reviewedAt'
         ])
-        && (request.resource.data.status in ['approved', 'rejected']
-          || request.resource.data.decision in ['APPROVED', 'REJECTED'])
+        && (
+          request.resource.data.status in ['approved', 'rejected']
+          || request.resource.data.decision in ['APPROVED', 'REJECTED']
+        )
         && request.resource.data.decisionReason is string
         && request.resource.data.decisionReason.size() >= 5
         && request.resource.data.reviewedBy == request.auth.uid
         && request.resource.data.reviewedAt is number;
+
       allow delete: if false;
     }
 
-    // ------------------------------------------------------------------
-    // equipment/{boxId} - one document per SmartDock box.
-    // Borrower: read, seed fresh boxes, and the borrow/return transitions.
-    // Admin: create / edit / delete boxes and force a return, as long as
-    // the document keeps the shape the app expects.
-    // ------------------------------------------------------------------
+    // SmartDock equipment. Borrowers can borrow/return eligible equipment;
+    // admins can manage equipment and perform manual returns.
+    // The ESP32 device performs physical borrow/return transitions.
     match /equipment/{boxId} {
-      function incoming() { return request.resource.data; }
-      function current() { return resource.data; }
+      function incoming() {
+        return request.resource.data;
+      }
+
+      function current() {
+        return resource.data;
+      }
 
       function staticFieldsUnchanged() {
         return incoming().name == current().name
@@ -237,22 +398,26 @@ service cloud.firestore {
           && incoming().boxNumber == current().boxNumber
           && incoming().get('imageData', '') == current().get('imageData', '')
           && incoming().get('imageUrl', '') == current().get('imageUrl', '')
-          && incoming().get('imagePath', '') == current().get('imagePath', '');
+          && incoming().get('imagePath', '') == current().get('imagePath', '')
+          && incoming().get('allowedDurationMinutes', 0) == current().get('allowedDurationMinutes', 0)
+          && incoming().get('deviceId', '') == current().get('deviceId', '')
+          && incoming().get('itemId', '') == current().get('itemId', '')
+          && incoming().get('itemTagUid', '') == current().get('itemTagUid', '');
       }
 
-      // available -> borrowed by the caller, with a due time after the borrow time.
       function isBorrow() {
         return canBorrow()
           && current().status == 'available'
           && incoming().status == 'borrowed'
           && incoming().borrowedBy == request.auth.uid
           && incoming().borrowedByName is string
-          && incoming().borrowedAt is number && incoming().borrowedAt > 0
-          && incoming().dueAt is number && incoming().dueAt > incoming().borrowedAt
+          && incoming().borrowedAt is number
+          && incoming().borrowedAt > 0
+          && incoming().dueAt is number
+          && incoming().dueAt > incoming().borrowedAt
           && staticFieldsUnchanged();
       }
 
-      // borrowed by the caller -> available, with every loan field cleared.
       function isReturn() {
         return current().status == 'borrowed'
           && current().borrowedBy == request.auth.uid
@@ -264,82 +429,110 @@ service cloud.firestore {
           && staticFieldsUnchanged();
       }
 
-      // Shape every equipment document must keep (Equipment.kt).
       function validShape() {
-        return incoming().name is string && incoming().name.size() > 0
+        return incoming().name is string
+          && incoming().name.size() > 0
           && incoming().category is string
-          && incoming().boxNumber is number && incoming().boxNumber > 0
-          && incoming().status in ['available', 'borrowed']
+          && incoming().boxNumber is number
+          && incoming().boxNumber > 0
+          && incoming().status in ['available', 'borrowed', 'maintenance', 'missing', 'inactive']
           && incoming().borrowedBy is string
           && incoming().borrowedByName is string
-          && incoming().borrowedAt is number && incoming().borrowedAt >= 0
-          && incoming().dueAt is number && incoming().dueAt >= 0
-          && (!incoming().keys().hasAny(['imageData'])
-            || (incoming().imageData is string && incoming().imageData.size() < 300000))
-          && (!incoming().keys().hasAny(['imageUrl']) || incoming().imageUrl is string)
-          && (!incoming().keys().hasAny(['imagePath']) || incoming().imagePath is string);
+          && incoming().borrowedAt is number
+          && incoming().borrowedAt >= 0
+          && incoming().dueAt is number
+          && incoming().dueAt >= 0
+          && (
+            !incoming().keys().hasAny(['allowedDurationMinutes'])
+            || (
+              incoming().allowedDurationMinutes is number
+              && incoming().allowedDurationMinutes >= 0
+              && incoming().allowedDurationMinutes <= 480
+            )
+          )
+          && (
+            !incoming().keys().hasAny(['deviceId'])
+            || incoming().deviceId is string
+          )
+          && (
+            !incoming().keys().hasAny(['itemId'])
+            || incoming().itemId is string
+          )
+          && (
+            !incoming().keys().hasAny(['itemTagUid'])
+            || incoming().itemTagUid is string
+          )
+          && (
+            !incoming().keys().hasAny(['imageData'])
+            || (
+              incoming().imageData is string
+              && incoming().imageData.size() < 300000
+            )
+          )
+          && (
+            !incoming().keys().hasAny(['imageUrl'])
+            || incoming().imageUrl is string
+          )
+          && (
+            !incoming().keys().hasAny(['imagePath'])
+            || incoming().imagePath is string
+          );
       }
 
       allow read: if signedIn();
 
-      // Seeding the sample boxes: only brand-new, available documents.
       allow create: if (isAdmin() && validShape())
-        || (signedIn()
-          && incoming().name is string && incoming().name.size() > 0
-          && incoming().category is string
-          && incoming().boxNumber is number && incoming().boxNumber > 0
-          && incoming().status == 'available'
-          && incoming().borrowedBy == ''
-          && incoming().borrowedByName == ''
-          && incoming().borrowedAt == 0
-          && incoming().dueAt == 0);
+        || (isDevice() && validShape());
 
       allow update: if (isAdmin() && validShape())
-        || (signedIn() && (isBorrow() || isReturn()));
+        || (isDevice() && validShape());
+
       allow delete: if isAdmin();
     }
 
-    // ------------------------------------------------------------------
-    // transactions/{id} - append-only borrow / return / overdue / alert log.
-    // Borrower: own rows, borrow/return only. Admin: read everything and
-    // log any event type (force returns, FR-07 overdue, FR-04 alerts).
-    // ------------------------------------------------------------------
+    // Borrower, admin, and firmware transactions.
     match /transactions/{txnId} {
       allow read: if isAdmin()
-        || (signedIn() && resource.data.uid == request.auth.uid);
-      allow create: if (isAdmin()
+        || (
+          signedIn()
+          && (
+            resource.data.get('uid', '') == request.auth.uid
+            || resource.data.get('borrowerUid', '') == request.auth.uid
+          )
+        );
+
+      allow create: if (
+          isAdmin()
           && request.resource.data.uid is string
           && request.resource.data.type in ['borrow', 'return', 'overdue', 'alert']
           && request.resource.data.equipmentId is string
           && request.resource.data.boxNumber is number
-          && request.resource.data.timestamp is number)
-        || (signedIn()
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.type in ['borrow', 'return']
-          && request.resource.data.equipmentId is string
-          && request.resource.data.boxNumber is number
-          && request.resource.data.timestamp is number);
+          && request.resource.data.timestamp is number
+        )
+        || isDevice();
+
       allow update, delete: if false;
     }
 
-    // ------------------------------------------------------------------
-    // notifications/{id} - the borrower's inbox. Borrower: own rows, may
-    // only flip `read` to true. Admin: read everything and drop reminders /
-    // return confirmations into any borrower's inbox (created unread).
-    // ------------------------------------------------------------------
+    // Borrower notifications; admins can read and create notifications.
     match /notifications/{notificationId} {
       allow read: if isAdmin()
         || (signedIn() && resource.data.uid == request.auth.uid);
+
       allow create: if signedIn()
-        && (isAdmin() || request.resource.data.uid == request.auth.uid)
+        && (isAdmin() || isDevice() || request.resource.data.uid == request.auth.uid)
         && request.resource.data.uid is string
         && request.resource.data.read == false
-        && request.resource.data.type in ['borrow', 'return', 'due_soon', 'overdue']
+        && request.resource.data.type in [
+          'borrow', 'return', 'due_soon', 'overdue', 'warning'
+        ]
         && request.resource.data.createdAt is number;
+
       allow update: if signedIn()
         && resource.data.uid == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
         && request.resource.data.read == true;
+
       allow delete: if false;
     }
   }

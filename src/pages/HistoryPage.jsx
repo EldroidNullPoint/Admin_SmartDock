@@ -4,29 +4,27 @@ import { useAdminActions, useEquipment, useTransactions } from "../hooks/useData
 import { formatDateTime } from "../utils/loan";
 import { downloadText, toCsv } from "../utils/csv";
 import { EmptyState, ErrorCard, PageLoading, TypePill } from "../components/ui";
-import { IconDownload, IconHistory, IconSearch } from "../components/ui/Icons";
+import { IconAlert, IconDownload, IconHistory, IconSearch } from "../components/ui/Icons";
 
 const TYPES = [
   ["all", "All events"],
   ["borrow", "Borrowed"],
   ["return", "Returned"],
   ["overdue", "Overdue"],
-  ["alert", "Alerts"],
+  ["alert", "Security alerts"],
 ];
 
-const startOfDay = (s) => (s ? new Date(`${s}T00:00:00`).getTime() : 0);
-const endOfDay = (s) => (s ? new Date(`${s}T23:59:59.999`).getTime() : Infinity);
-
 export default function HistoryPage() {
-  const { docs: transactions, loading, error } = useTransactions();
-  const { docs: adminActions, error: adminActionsError } = useAdminActions();
+  const [limit, setLimit] = useState(500);
+  const [auditLimit, setAuditLimit] = useState(200);
+  const { docs: transactions, loading, error } = useTransactions(limit);
+  const { docs: adminActions, error: adminActionsError } = useAdminActions(auditLimit);
   const { docs: equipment } = useEquipment();
   const [type, setType] = useState("all");
+  const [status, setStatus] = useState("all");
   const [box, setBox] = useState("all");
   const [borrower, setBorrower] = useState("all");
   const [search, setSearch] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
 
   const borrowers = useMemo(() => {
     const m = new Map();
@@ -40,25 +38,30 @@ export default function HistoryPage() {
     return [...m.entries()];
   }, [equipment, transactions]);
 
+  const statuses = useMemo(
+    () => [...new Set(transactions.map((t) => t.status).filter(Boolean))].sort(),
+    [transactions],
+  );
+
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const lo = startOfDay(from);
-    const hi = endOfDay(to);
     return transactions.filter((t) => {
       if (type !== "all" && t.type !== type) return false;
+      if (status !== "all" && t.status !== status) return false;
       if (box !== "all" && t.equipmentId !== box) return false;
       if (borrower !== "all" && t.uid !== borrower) return false;
-      if (t.timestamp < lo || t.timestamp > hi) return false;
       if (q && !`${t.userName} ${t.equipmentName} ${t.equipmentId} ${t.note}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [transactions, type, box, borrower, search, from, to]);
+  }, [transactions, type, status, box, borrower, search]);
 
   const exportCsv = () => {
     const csv = toCsv(rows, [
       { key: "timestamp", label: "Timestamp (ISO)", format: (v) => (v ? new Date(v).toISOString() : "") },
       { key: "timestamp", label: "Local time", format: (v) => formatDateTime(v) },
       { key: "type", label: "Type" },
+      { key: "status", label: "Status" },
+      { key: "source", label: "Source" },
       { key: "userName", label: "Borrower" },
       { key: "uid", label: "Borrower UID" },
       { key: "equipmentName", label: "Equipment" },
@@ -81,6 +84,10 @@ export default function HistoryPage() {
           <p className="sub">Every borrow, return, overdue and alert event · newest first · {rows.length} of {transactions.length} shown</p>
         </div>
         <div className="actions">
+          <Link className="btn btn-outline" to="/overdue">
+            <IconAlert size={18} />
+            Overdue loans
+          </Link>
           <button className="btn btn-primary" onClick={exportCsv} disabled={rows.length === 0}>
             <IconDownload size={18} />
             Export CSV
@@ -102,6 +109,12 @@ export default function HistoryPage() {
             </option>
           ))}
         </select>
+        <select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="all">All statuses</option>
+          {statuses.map((value) => (
+            <option key={value} value={value}>{value}</option>
+          ))}
+        </select>
         <select className="select" value={borrower} onChange={(e) => setBorrower(e.target.value)}>
           <option value="all">All borrowers</option>
           {borrowers.map(([id, name]) => (
@@ -118,17 +131,14 @@ export default function HistoryPage() {
             </option>
           ))}
         </select>
-        <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
-        <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
-        {(type !== "all" || box !== "all" || borrower !== "all" || from || to || search) && (
+        {(type !== "all" || status !== "all" || box !== "all" || borrower !== "all" || search) && (
           <button
             className="link-btn"
             onClick={() => {
               setType("all");
+              setStatus("all");
               setBox("all");
               setBorrower("all");
-              setFrom("");
-              setTo("");
               setSearch("");
             }}
           >
@@ -138,7 +148,7 @@ export default function HistoryPage() {
       </div>
 
       {rows.length === 0 ? (
-        <EmptyState icon={<IconHistory size={24} />} title={transactions.length === 0 ? "No events logged yet" : "No events match these filters"} hint={transactions.length === 0 ? "Borrow and return events from the app and the tower will appear here in real time." : "Try widening the date range or clearing filters."} />
+        <EmptyState icon={<IconHistory size={24} />} title={transactions.length === 0 ? "No events logged yet" : "No events match these filters"} hint={transactions.length === 0 ? "Borrow and return events from the app and the tower will appear here in real time." : "Try clearing or changing the filters."} />
       ) : (
         <div className="table-wrap">
           <table className="table">
@@ -146,6 +156,8 @@ export default function HistoryPage() {
               <tr>
                 <th>When</th>
                 <th>Event</th>
+                <th>Status</th>
+                <th>Source</th>
                 <th>Borrower</th>
                 <th>Equipment</th>
                 <th>Box</th>
@@ -159,6 +171,8 @@ export default function HistoryPage() {
                   <td>
                     <TypePill type={t.type} />
                   </td>
+                  <td className="muted">{t.status || "—"}</td>
+                  <td className="muted">{t.source || "—"}</td>
                   <td>
                     {t.uid ? (
                       <Link to={`/borrowers/${t.uid}`} style={{ color: "var(--text-primary)" }}>
@@ -175,6 +189,14 @@ export default function HistoryPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {transactions.length >= limit && (
+        <div className="mt-16" style={{ textAlign: "center" }}>
+          <button className="btn btn-outline" onClick={() => setLimit((value) => value + 500)}>
+            Load 500 more
+          </button>
         </div>
       )}
 
@@ -217,6 +239,13 @@ export default function HistoryPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {adminActions.length >= auditLimit && (
+          <div className="mt-16" style={{ textAlign: "center" }}>
+            <button className="btn btn-outline" onClick={() => setAuditLimit((value) => value + 200)}>
+              Load 200 more audit records
+            </button>
           </div>
         )}
       </section>

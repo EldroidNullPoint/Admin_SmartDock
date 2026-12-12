@@ -1,19 +1,38 @@
 import { useEffect, useMemo, useState } from "react";
+import { where } from "firebase/firestore";
 import { useCollection } from "./useCollection";
-import { isEscalated, isOverdue, TXN_ALERT, dueState } from "../utils/loan";
+import { useLoanHelpers } from "./policyContext";
+import { ALERT_BADGE_WINDOW_HOURS } from "../config/policy";
+import { CAMERA_EVENT_TYPES, EQUIPMENT_STATUS } from "../config/operations";
+import { TXN_ALERT } from "../utils/loan";
+import { INCIDENT_KIND, incidentKey } from "../utils/incidents";
 
-const num = (v) => (typeof v === "number" ? v : Number(v) || 0);
+const num = (v) => {
+  if (v && typeof v.toMillis === "function") return v.toMillis();
+  return typeof v === "number" ? v : Number(v) || 0;
+};
+
+// Stable query instance: useCollection re-subscribes whenever `filter` changes.
+const CAMERA_EVENT_FILTER = where("eventType", "in", Object.values(CAMERA_EVENT_TYPES));
 
 const mapEquipment = (d) => ({
   ...d,
   name: d.name || "",
   category: d.category || "",
-  status: d.status || "available",
+  status: d.status || EQUIPMENT_STATUS.AVAILABLE,
   borrowedBy: d.borrowedBy || "",
   borrowedByName: d.borrowedByName || "",
   boxNumber: num(d.boxNumber),
   borrowedAt: num(d.borrowedAt),
   dueAt: num(d.dueAt),
+  deviceId: d.deviceId || "",
+  itemId: d.itemId || "",
+  itemTagUid: d.itemTagUid || "",
+  allowedDurationMinutes: num(d.allowedDurationMinutes),
+  occupied: typeof d.occupied === "boolean" ? d.occupied : null,
+  lastUpdatedAt: num(d.lastUpdatedAt),
+  createdAt: num(d.createdAt),
+  updatedAt: num(d.updatedAt),
 });
 
 const mapUser = (d) => ({
@@ -35,6 +54,12 @@ const mapUser = (d) => ({
   rfidStatus: d.rfidStatus || (d.rfidCardUid ? "ACTIVE" : "NONE"),
   rfidStatusReason: d.rfidStatusReason || "",
   rfidAssignedAt: num(d.rfidAssignedAt),
+  wrongBoxWarnings: num(d.wrongBoxWarnings),
+  wrongBoxLastAt: num(d.wrongBoxLastAt),
+  wrongBoxLastBoxNumber: num(d.wrongBoxLastBoxNumber),
+  wrongBoxLastExpectedBoxNumber: num(d.wrongBoxLastExpectedBoxNumber),
+  blockedReason: d.blockedReason || "",
+  blockedAt: num(d.blockedAt),
 });
 
 const mapTransaction = (d) => ({
@@ -43,8 +68,21 @@ const mapTransaction = (d) => ({
   userName: d.userName || "",
   equipmentId: d.equipmentId || "",
   equipmentName: d.equipmentName || "",
+  itemId: d.itemId || "",
+  itemTagUid: d.itemTagUid || "",
+  expectedItemId: d.expectedItemId || "",
   boxNumber: num(d.boxNumber),
+  expectedBoxNumber: num(d.expectedBoxNumber ?? d.expectedBoxId),
+  actualBoxNumber: num(d.actualBoxNumber),
+  rfidUidMasked: d.rfidUidMasked || "",
   type: d.type || "",
+  status: d.status || "",
+  source: d.source || "",
+  eventId: d.eventId || "",
+  sessionId: d.sessionId || "",
+  deviceId: d.deviceId || "",
+  imagePath: d.imagePath || "",
+  imageStatus: d.imageStatus || "NOT_REQUIRED",
   timestamp: num(d.timestamp),
   note: d.note || "",
 });
@@ -78,23 +116,28 @@ export function useEquipment() {
     sort: (a, b) => a.boxNumber - b.boxNumber || a.id.localeCompare(b.id),
   });
   const now = useNow();
+  const { isOverdue, isEscalated, dueState } = useLoanHelpers();
   const stats = useMemo(() => {
     const total = res.docs.length;
-    const borrowed = res.docs.filter((e) => e.status === "borrowed");
+    const borrowed = res.docs.filter((e) => e.status === EQUIPMENT_STATUS.BORROWED);
+    const available = res.docs.filter((e) => e.status === EQUIPMENT_STATUS.AVAILABLE);
     const overdue = borrowed.filter((e) => isOverdue(e, now));
     const escalated = overdue.filter((e) => isEscalated(e, now));
     const dueSoon = borrowed.filter((e) => dueState(e.dueAt, now) === "DUE_SOON");
     return {
       total,
-      available: total - borrowed.length,
+      available: available.length,
       borrowed: borrowed.length,
+      maintenance: res.docs.filter((e) => e.status === EQUIPMENT_STATUS.MAINTENANCE).length,
+      missing: res.docs.filter((e) => e.status === EQUIPMENT_STATUS.MISSING).length,
+      inactive: res.docs.filter((e) => e.status === EQUIPMENT_STATUS.INACTIVE).length,
       overdue: overdue.length,
       escalated: escalated.length,
       dueSoon: dueSoon.length,
       overdueItems: overdue.sort((a, b) => a.dueAt - b.dueAt),
       borrowedItems: borrowed,
     };
-  }, [res.docs, now]);
+  }, [res.docs, now, isOverdue, isEscalated, dueState]);
   return { ...res, stats, now };
 }
 
@@ -157,11 +200,100 @@ export function useNotifications() {
   });
 }
 
-/** Sidebar badge: overdue loans + unauthorized-removal alerts from the last 24 h. */
-export function useAlertCount(equipmentStats, transactions, now) {
+/** Tower / ESP32 heartbeat documents (`devices/{deviceId}`). */
+export function useDevices() {
+  return useCollection("devices", {
+    mapDoc: (d) => ({
+      ...d,
+      name: d.name || d.id,
+      status: d.status || "",
+      firmwareVersion: d.firmwareVersion || "",
+      ipAddress: d.ipAddress || "",
+      boxCount: num(d.boxCount),
+      wifiRssi: num(d.wifiRssi),
+      freeHeap: num(d.freeHeap),
+      sensorMask: num(d.sensorMask),
+      timeValid: d.timeValid !== false,
+      rfidReaderOk: d.rfidReaderOk !== false,
+      alarmActive: d.alarmActive === true,
+      authorizationActive: d.authorizationActive === true,
+      invalidScans: num(d.invalidScans),
+      lastSecurityCode: d.lastSecurityCode || "",
+      maintenanceMode: d.maintenanceMode === true,
+      lastSeenAt: num(d.lastSeenAt),
+    }),
+    sort: (a, b) => a.name.localeCompare(b.name),
+  });
+}
+
+/** Camera service health document (`cameraHealth/camera-01`). */
+export function useCameraHealth() {
+  const res = useCollection("cameraHealth", {
+    mapDoc: (d) => ({
+      ...d,
+      cameraId: d.cameraId || d.id,
+      cameraConnected: d.cameraConnected === true,
+      serialConnected: d.serialConnected === true,
+      firebaseStatus: d.firebaseStatus || "",
+      recording: d.recording === true,
+      currentSegment: d.currentSegment || "",
+      retentionDays: num(d.retentionDays),
+      surveillanceEnabled: d.surveillanceEnabled === true,
+      updatedAt: num(d.updatedAt),
+    }),
+  });
+  return { ...res, health: res.docs[0] || null };
+}
+
+/** Admin review records for incidents, keyed by the incident document id. */
+export function useIncidentReviews() {
+  return useCollection("incidentReviews", {
+    mapDoc: (d) => ({
+      ...d,
+      status: d.status || "NEW",
+      note: d.note || "",
+      reviewedBy: d.reviewedBy || "",
+      reviewedByEmail: d.reviewedByEmail || "",
+      reviewedAt: num(d.reviewedAt),
+    }),
+  });
+}
+
+/** Camera-service evidence records (written by SmartDock Snek). */
+export function useCameraEvents() {
+  return useCollection("cameraEvents", {
+    filter: CAMERA_EVENT_FILTER,
+    mapDoc: (d) => ({
+      ...d,
+      eventType: d.eventType || "",
+      incidentCode: d.incidentCode || "",
+      action: d.action || "",
+      reason: d.reason || "",
+      transactionEventId: d.transactionEventId || "",
+      itemId: d.itemId || "",
+      boxNumber: num(d.boxNumber),
+      expectedBoxNumber: num(d.expectedBoxNumber ?? d.expectedBoxId),
+      rfidUidMasked: d.rfidUidMasked || "",
+      userName: d.userName || "",
+      photoAvailable: d.photoAvailable === true,
+      captureStatus: d.captureStatus || "",
+      captureReason: d.captureReason || "",
+      syncedAt: num(d.syncedAt?.toMillis ? d.syncedAt.toMillis() : d.syncedAt),
+      eventTime: Date.parse(d.time) || 0,
+    }),
+    sort: (a, b) => (b.eventTime || b.syncedAt) - (a.eventTime || a.syncedAt),
+  });
+}
+
+/** Sidebar badge: recent unauthorized-removal alerts that are not archived. */
+export function useAlertCount(transactions, now, archivedKeys = null) {
   return useMemo(() => {
-    const dayAgo = now - 24 * 60 * 60 * 1000;
-    const recentAlerts = transactions.filter((t) => t.type === TXN_ALERT && t.timestamp >= dayAgo);
-    return equipmentStats.overdue + recentAlerts.length;
-  }, [equipmentStats.overdue, transactions, now]);
+    const windowStart = now - ALERT_BADGE_WINDOW_HOURS * 60 * 60 * 1000;
+    return transactions.filter(
+      (t) =>
+        t.type === TXN_ALERT &&
+        t.timestamp >= windowStart &&
+        !archivedKeys?.has(incidentKey(INCIDENT_KIND.TRANSACTION, t.id)),
+    ).length;
+  }, [transactions, now, archivedKeys]);
 }

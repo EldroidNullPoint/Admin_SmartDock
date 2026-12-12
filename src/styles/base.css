@@ -1,4 +1,4 @@
-*,
+﻿*,
 *::before,
 *::after {
   box-sizing: border-box;
@@ -943,4 +943,34 @@ img {
 }
 .mb-16 {
   margin-bottom: 16px;
+}
+
+/* ---------- Sidebar bottom / logout ---------- */
+.sidebar-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  padding-bottom: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+}
+.sidebar-logout {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.sidebar-bottom .foot {
+  margin-top: 0;
+}
+.sidebar-collapsed .sidebar-bottom {
+  align-items: center;
+}
+.sidebar-collapsed .sidebar-logout {
+  width: 48px;
+  justify-content: center;
+  padding: 12px 8px;
 }

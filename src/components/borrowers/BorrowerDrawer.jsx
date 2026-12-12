@@ -5,7 +5,8 @@ import { useToast } from "../../context/ToastContext";
 import { useNotifications } from "../../hooks/useData";
 import { flagBorrower, unflagBorrower, updateProfile } from "../../services/userService";
 import { friendlyError } from "../../services/errors";
-import { dueLabel, formatDate, formatDateTime, fullName, initials } from "../../utils/loan";
+import { formatDate, formatDateTime, fullName, initials } from "../../utils/loan";
+import { useLoanHelpers } from "../../hooks/policyContext";
 import { isValidName, isValidRfidUid, normalizeRfidUid } from "../../utils/validators";
 import { assignRfid, disableRfid, setBorrowerStatus } from "../../services/adminService";
 
@@ -13,6 +14,7 @@ const TABS = ["Profile", "Loans", "History", "Inbox"];
 
 export default function BorrowerDrawer({ user, equipment, transactions, now, onClose }) {
   const toast = useToast();
+  const { dueLabel } = useLoanHelpers();
   const [tab, setTab] = useState("Profile");
   const [flagModal, setFlagModal] = useState(false);
   const [reasonAction, setReasonAction] = useState(null);
@@ -58,6 +60,25 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
               Remove flag
             </button>
           </div>
+        </div>
+      )}
+
+      {user.wrongBoxWarnings > 0 && (
+        <div className="card-muted">
+          <strong>Wrong-box warnings: {user.wrongBoxWarnings} of 3</strong>
+          {user.wrongBoxLastAt > 0 && (
+            <div className="meta">
+              Last warning {formatDateTime(user.wrongBoxLastAt)}
+              {user.wrongBoxLastBoxNumber > 0
+                ? `: item placed in Box ${user.wrongBoxLastBoxNumber}, correct box is Box ${user.wrongBoxLastExpectedBoxNumber}.`
+                : "."}
+            </div>
+          )}
+          {user.accountStatus === "SUSPENDED" && user.blockedReason === "WRONG_BOX_WARNINGS" && (
+            <div className="mt-8">
+              Automatically blocked after 3 warnings. Reinstate only after an in-person appeal at the main office.
+            </div>
+          )}
         </div>
       )}
 
@@ -232,7 +253,7 @@ function AccountControls({ user, busy, onAction, onAssign, onDisable }) {
           <div className="field" style={{ marginBottom: 0 }}>
             <label htmlFor="borrower-rfid">Assign or replace RFID UID</label>
             <input id="borrower-rfid" className={`input mono${cardError ? " invalid" : ""}`} value={cardUid} onChange={(event) => { setCardUid(event.target.value); setCardError(""); }} placeholder="04 A3 2B 1C" disabled={busy || user.accountStatus === "REGISTERED_PENDING_VERIFICATION"} />
-            {cardError ? <span className="field-error">{cardError}</span> : <span className="field-hint">Enter the UID verified by the authorized enrollment process. A UID already active on another borrower is rejected.</span>}
+            {cardError ? <span className="field-error">{cardError}</span> : <span className="field-hint">Enter the UID verified by the authorized enrollment process. Spaces, colons and dashes are ignored. A UID already active on another borrower is rejected.</span>}
           </div>
           <button className="btn btn-outline btn-sm" type="submit" disabled={busy || user.accountStatus === "REGISTERED_PENDING_VERIFICATION"}>
             {hasActiveCard ? "Replace card" : "Assign card"}

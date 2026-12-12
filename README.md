@@ -7,23 +7,57 @@ a separate Android project synchronized through Firebase only.
 
 Both clients share one Firebase project (`eldroid-nullpoint`) and Firestore
 collections: `users`, `equipment`, `transactions`, `notifications`, plus admin
-contracts `rfidCards`, `appConfig/borrowingPolicy`, `extensionRequests`, and
-`adminActions`. Timestamps remain epoch-millisecond numbers.
+contracts `rfidCards`, `appConfig/borrowingPolicy`, `extensionRequests`,
+`adminActions`, `devices`, and `incidentReviews`. Timestamps remain
+epoch-millisecond numbers.
+
+### Canonical data model
+
+Doc 02 describes a separate `boxes` collection. This dashboard keeps the
+existing `equipment/{box_NN}` document as the canonical physical box so the
+Android app and current security rules keep working; the mapping is:
+
+| Doc 02 `boxes/{boxId}` | This app |
+|---|---|
+| `boxNumber` | `equipment.boxNumber` |
+| `occupied` | derived from `equipment.status` (borrowed = empty) and the tower sensor event |
+| `equipmentId` | the document id itself (`box_NN`) |
+| `deviceId` | `equipment.deviceId` |
+| `lastUpdatedAt` | `equipment.lastUpdatedAt` |
+| `connectionStatus` | `devices/{deviceId}.lastSeenAt` compared with `DEVICE_OFFLINE_AFTER_MINUTES` |
+
+Tower heartbeats live in `devices/{deviceId}`. Incident reviews live in
+`incidentReviews/{kind}_{sourceId}` so the append-only `transactions` and
+`cameraEvents` records are never rewritten. When the tower prints an `EVENT ID`
+and the camera service stores it as `transactionEventId`, the dashboard shows the
+tower alert and its photo as one incident.
+
+This web client is deliberately **admin-only**. The borrower/staff self-service
+experience from doc 04 remains in the Android app; the dashboard does not expose
+borrower write actions. When `docs/02` and this dashboard differ, the table above
+is the authoritative mapping.
 
 ## What the admin can do
 
 | Page | Data | Actions |
 |---|---|---|
-| **Dashboard** | Stat tiles, Firestore connection freshness, live box grid | Seed the 10 sample boxes when the tower is empty |
-| **Equipment** | Every box with status / borrower / due time; search & filters | Add, edit, delete boxes and photos; **Force return** (clears the loan, logs a `return`, notifies the borrower) |
+| **Dashboard** | Stat tiles, Firestore connection freshness, live box grid | Open Equipment, Incidents or Monitoring |
+| **Equipment** | Every box with status / borrower / due time; search & filters | Add, edit, delete boxes and photos; set maintenance/missing/inactive status, per-item duration and device id; **Force return** (clears the loan, logs a `return`, notifies the borrower) |
+| **Box monitoring** | Per-box sensor state, device heartbeat, last event | Inspect freshness and online/offline state; no writes |
 | **Borrowers** | Account lifecycle, RFID status, current loans and history | Review pending accounts; approve/reject/suspend; assign, replace, disable, or mark RFID lost; edit profile; flag/unflag |
 | **Extension requests** | Pending and reviewed borrower requests | Record reasoned approve/reject decisions for backend processing |
 | **Borrowing policy** | Hours, closures, loan limits, grace and extension policy | Edit centrally stored policy with an audit reason |
-| **History** | `transactions` log, newest first; filters by type / borrower / box / date; latest admin override audit | **Export CSV** of the filtered transaction rows |
-| **Alerts** | Overdue loans (escalated after a 1 h grace period), unauthorized-removal alerts (FR-04), escalation log | **Send reminder**, **Escalate & flag**, **Mark returned**, **Log an alert** |
+| **History** | `transactions` log, newest first; filters by type / status / borrower / box / date; latest admin override audit | **Export CSV** of the filtered transaction rows |
+| **Alerts / Overdue** | Overdue loans (escalated after the configured grace period) and escalation log | **Send reminder**, **Escalate & flag**, **Mark returned** |
+| **Incidents** | Alert transactions plus camera-service events, merged with review records | Log a manual incident, filter by date/source/severity/borrower/box, review with evidence, assign, escalate, dismiss with reason, restrict/restore box, archive/restore, or archive all |
+| **Notifications** | Borrower inbox across all accounts | Search and filter; read state stays borrower-owned |
+| **Notification settings** | Admin alert preferences | Critical/high incidents, capture failures, overdue, device/camera offline, digest |
+| **Security stats** | Hourly incident buckets for a selected date | Severity, invalid RFID, movement and system counts |
+| **Surveillance** | Hourly `surveillanceSegments` metadata for a selected date | 24 hourly slots with status, size, duration and playback where available |
 
 Overdue is derived exactly like the app: `status == "borrowed" && now > dueAt`.
-Loans last 24 h; "Due soon" is the last hour.
+Loan duration, due-soon window, and the escalation grace period are read from
+`appConfig/borrowingPolicy`; nothing is duplicated in components.
 
 ## Account / RFID extension boundary
 
@@ -46,7 +80,17 @@ The Web Admin now writes these contracts:
   (`approved`/`rejected`) with `decisionReason`, `reviewedBy`, and `reviewedAt`.
   A decision does not itself mutate `equipment.dueAt`.
 - `adminActions/{actionId}`: immutable audit entries for account state, RFID,
-  restriction, policy, extension, and manual-return changes.
+  restriction, policy, extension, manual-return and incident-review changes.
+- `devices/{deviceId}`: `name`, `status`, `lastSeenAt`, `firmwareVersion`,
+  `ipAddress`, `boxCount`, `wifiRssi`, `freeHeap`, `sensorMask`, `timeValid`.
+  Written only by the tower identity.
+- `incidentReviews/{kind}_{sourceId}`: review status (`NEW`, `UNDER_REVIEW`,
+  `ESCALATED`, `RESOLVED`, `DISMISSED`), note, reviewer, assigned admin,
+  correlation id, resolution and timestamp.
+- `notificationSettings/admin`: administrator alert preferences.
+- `surveillanceSegments/{cameraId}-{date}-{hour}`: hourly recording metadata
+  written by the camera service, with local URL or signed Storage playback URL. One per incident
+  source; source events stay append-only.
 
 Legacy user documents without `accountStatus` remain `ACTIVE` when they already
 have an RFID UID. Profiles without a card/status appear in the pending review
@@ -83,14 +127,15 @@ are committed together. The History page exposes the administrator, target,
 reason, timestamp, and before/after status. Only admins can read/create these
 audit records; rules reject update and delete.
 
-The current Firebase data model has no tower-health, sensor-health, sync-queue,
-device-restart, or reconciliation-incident collection/fields. The web app
-therefore cannot truthfully show tower offline state, RFID/I2C/sensor faults,
-pending offline events, wrong-box placement, ambiguous events, or post-outage
-mismatches yet. Firmware/backend must publish an authenticated, versioned
-contract for tower identity, component health, last communication time, event
-IDs/order, sync state, and unresolved incident evidence before those admin
-views can be implemented safely.
+The sketch publishes a basic `devices/{deviceId}` heartbeat (last seen, IP,
+firmware, Wi-Fi RSSI, free heap, sensor mask, clock validity) and
+`incidentReviews/{key}` is rendered by the dashboard. Extended component health,
+sync-queue state, device restarts and reconciliation incidents are still missing,
+so the UI shows "No heartbeat" or "No sensor update received" rather than
+inventing a state.
+
+Recent tower alerts without a linked camera event show a capture-pending state
+for up to 90 seconds; after that they show the camera’s capture-failure reason.
 
 One security boundary also needs a system-level decision: current Firestore
 rules permit authenticated borrowers to perform validated borrow/return
@@ -111,7 +156,9 @@ npm run build      # production bundle in dist/
 npm run preview    # serve the production bundle locally
 ```
 
-The Firebase web config for `eldroid-nullpoint` is already in `src/firebase.js`.
+The Firebase web configuration is supplied through environment variables. Copy
+`.env.example` to `.env` and fill in the `VITE_FIREBASE_*` values from Firebase
+Console → Project settings. `.env` is git-ignored.
 
 ## 2. Publish the security rules (required once)
 
@@ -123,10 +170,12 @@ dashboard needs the extended rules in **`firestore.rules`** (this folder):
 3. **Publish**.
 
 Borrower access stays scoped to borrower-owned records; admin branches allow
-the dashboard to manage shared records. Publish the updated rules to enable the
-`rfidCards`, `appConfig`, `extensionRequests`, and `adminActions` contracts. Only
-admins can edit policy/card data and review requests; admin audit records are
-immutable.
+the dashboard to manage shared records. Equipment and transaction writes are
+restricted to administrators and the tower device — borrowers cannot create
+boxes or finalize loans. Publish the updated rules to enable the `rfidCards`,
+`appConfig`, `extensionRequests`, `adminActions`, `devices`, and
+`incidentReviews` contracts. Only admins can edit policy/card data and review
+requests; admin audit records are immutable.
 
 ### Equipment photos without Storage
 
@@ -173,6 +222,26 @@ not add Storage rules or create a Storage bucket for this approach.
   "Overdue: …". The second click reports the reminder was already sent (same
   deterministic id the phone uses, so a loan is only reminded once).
 - **Export CSV** downloads the filtered history.
+- **Box monitoring** shows "No heartbeat" until the firmware publishes
+  `devices/{deviceId}` and "No sensor update received" until it writes
+  `equipment.lastUpdatedAt`. This is intentional: stale data is never shown as live.
+- **Incidents** merges tower alerts with camera events; saving a review or
+  archive creates an `incidentReviews` document and an `adminActions` audit entry.
+  The review dialog shows the incident details and camera photo together.
+  Flushing archives all active incidents without deleting the original events or
+  evidence; use the Archived filter to restore them.
+- **Overdue** is the old Alerts page with only loan-deadline actions; security
+  events live exclusively in Incidents. `/alerts` redirects to `/overdue`.
+
+### Violation photos
+
+On the computer running SmartDock Snek, follow `SmartDock_Snek/SETUP.txt` to
+configure the Firebase Admin service account for `eldroid-nullpoint`. Publish
+this project's `firestore.rules`, then open **Alerts → Violation photos** using
+an administrator account. Unauthorized box changes and denied RFID scans show
+up as Snek syncs its local recordings. Select **View photo** to open the snapshot.
+The dashboard loads the JPEG from Firestore on demand. A Storage bucket is
+optional for the monitor's original photos and video clips.
 
 ## 5. Deploy (optional)
 
@@ -186,16 +255,16 @@ rewrite all paths to `index.html`. Add the hosting domain under Firebase Console
 ```
 firestore.rules            security rules (borrower + admin)
 index.html                 Vite entry
-src/firebase.js            Firebase app / auth / firestore
+src/firebase.js            Firebase app / auth / firestore (env-driven)
+src/config/                site branding, policy schema defaults, display thresholds
+src/hooks/policyContext.js live loan helpers bound to appConfig/borrowingPolicy
 src/utils/loan.js          port of the app's LoanPolicy + TimeFormat (document shapes, due logic)
-src/utils/equipmentImages  local photo fallback lookup by name/category
-src/utils/validators.js    RFID UID validation, categories, box ids
 src/hooks/useData.js       live listeners for equipment / users / transactions / notifications / requests / audit
 src/services/*.js          Firestore writes, admin workflows and audits
 src/context/               AuthProvider (admins/{uid} check) and toasts
 src/components/            layout (sidebar/topbar), UI primitives, feature components
-src/pages/                 Login, Dashboard, Equipment, Borrowers, History, Alerts, Extensions, Policy
-public/equipment/*.jpg     local fallback item photos
+src/pages/                 Login, Dashboard, Equipment, Box monitoring, Borrowers, History, Overdue, Incidents, Notifications, Extensions, Policy
+public/equipment/         placeholder equipment photo
 ```
 
 ## Notes
@@ -207,3 +276,5 @@ public/equipment/*.jpg     local fallback item photos
 - The dashboard is light-theme only, using the app's palette
   (`#16362B` dark green, `#3E8E5A` green, `#DCEFE2` light green, amber/red
   status tones) and the same flat, bordered, rounded card style.
+- `Eldroid_NullPoint/` inside this folder is an ignored copy of the Android
+  borrower project kept for reference; it is not part of the web build.

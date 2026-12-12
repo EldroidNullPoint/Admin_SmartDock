@@ -1,6 +1,7 @@
 import { auth, db } from "../firebase";
 import { collection, doc, getDocs, query, runTransaction, where } from "firebase/firestore";
 import { normalizeRfidUid } from "../utils/validators";
+import { STATUS_BORROWED } from "../utils/loan";
 
 const userRef = (uid) => doc(db, "users", uid);
 const cardRef = (uid) => doc(db, "rfidCards", uid);
@@ -34,11 +35,18 @@ export async function setBorrowerStatus(uid, nextStatus, reason) {
     if (!snapshot.exists()) throw new Error("NOT_FOUND");
     const user = snapshot.data();
     const previousStatus = user.accountStatus || "ACTIVE";
-    tx.update(ref, {
+    const updates = {
       accountStatus: nextStatus,
       accountStatusReason: normalizedReason,
       accountStatusUpdatedAt: Date.now(),
-    });
+    };
+    // Reinstate after a wrong-box auto-block with a clean warning count.
+    if (user.blockedReason === "WRONG_BOX_WARNINGS" && nextStatus !== "SUSPENDED") {
+      updates.wrongBoxWarnings = 0;
+      updates.blockedReason = "";
+      updates.blockedAt = 0;
+    }
+    tx.update(ref, updates);
     tx.set(auditRef(), auditRecord("account_status", "user", uid, normalizedReason,
       { accountStatus: previousStatus }, { accountStatus: nextStatus }));
   });
@@ -180,12 +188,12 @@ export async function decideExtension(requestId, decision, reason) {
       const activeLoans = await tx.get(query(
         collection(db, "equipment"),
         where("borrowedBy", "==", borrowerUid),
-        where("status", "==", "borrowed"),
+        where("status", "==", STATUS_BORROWED),
       ));
       if (activeLoans.size !== 1) throw new Error("EXTENSION_LOAN_NOT_ACTIVE");
       equipment = { id: activeLoans.docs[0].id, ...activeLoans.docs[0].data() };
     }
-    if (equipment.status !== "borrowed" || equipment.borrowedBy !== borrowerUid) {
+    if (equipment.status !== STATUS_BORROWED || equipment.borrowedBy !== borrowerUid) {
       throw new Error("EXTENSION_LOAN_NOT_ACTIVE");
     }
     if (request.currentDueAt && Number(request.currentDueAt) !== Number(equipment.dueAt)) {

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useEquipment, useTransactions, useUsers } from "../hooks/useData";
+import { useEquipment, useRfidLossReports, useTransactions, useUsers } from "../hooks/useData";
+import { disableRfid, resolveLostReport } from "../services/adminService";
+import { useToast } from "../context/ToastContext";
 import { usePagination } from "../hooks/usePagination";
 import { formatDate, fullName, initials } from "../utils/loan";
 import { useLoanHelpers } from "../hooks/policyContext";
@@ -27,6 +29,36 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
   const { docs: users, loading, error } = useUsers();
   const { docs: equipment, now } = useEquipment();
   const { docs: transactions } = useTransactions();
+  const { docs: lossReports } = useRfidLossReports();
+  const toast = useToast();
+  const pendingLossReports = useMemo(
+    () => lossReports.filter((r) => r.status === "PENDING"),
+    [lossReports],
+  );
+  const [lossBusy, setLossBusy] = useState("");
+  const confirmLostCard = async (report) => {
+    setLossBusy(report.id);
+    try {
+      await disableRfid(report.uid, "Lost card confirmed by administrator after borrower report", "LOST");
+      await resolveLostReport(report, "DISABLED", "Card disabled by administrator after identity verification. Assign a replacement card to the borrower.");
+      toast.success("Lost card disabled. Open the borrower to assign a replacement card.");
+    } catch (err) {
+      toast.error(err?.message || "Could not disable the lost card.");
+    } finally {
+      setLossBusy("");
+    }
+  };
+  const rejectLostReport = async (report) => {
+    setLossBusy(report.id);
+    try {
+      await resolveLostReport(report, "REJECTED", "Report rejected after administrator review.");
+      toast.success("Lost RFID report rejected.");
+    } catch (err) {
+      toast.error(err?.message || "Could not update the report.");
+    } finally {
+      setLossBusy("");
+    }
+  };
   const { isOverdue } = useLoanHelpers();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -83,6 +115,43 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
         <OverduePage />
       ) : (
         <>
+          {pendingLossReports.length > 0 && (
+            <div className="card-muted mt-16" style={{ marginBottom: 16 }}>
+              <div className="section-title">Lost RFID card reports ({pendingLossReports.length})</div>
+              <p className="meta" style={{ marginBottom: 8 }}>
+                Borrowers reported these cards lost. Verify identity, then disable the lost card and assign a replacement from the borrower drawer.
+              </p>
+              {pendingLossReports.map((report) => {
+                const user = users.find((u) => u.uid === report.uid);
+                return (
+                  <div key={report.id} className="inline" style={{ justifyContent: "space-between", padding: "8px 0", borderTop: "1px solid var(--border, #e3e8e5)" }}>
+                    <div>
+                      <strong>{report.userName || user?.email || report.uid}</strong>
+                      <span className="meta"> · {report.email} · card <span className="mono">{report.cardUidMasked || "****"}</span> · reported {new Date(report.createdAt).toLocaleString()}</span>
+                    </div>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="btn btn-amber btn-sm"
+                        disabled={lossBusy === report.id}
+                        onClick={() => confirmLostCard(report)}
+                      >
+                        Confirm lost &amp; disable card
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={lossBusy === report.id}
+                        onClick={() => rejectLostReport(report)}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="eq-console">
         <div className="eq-console-bar">
           <div className="input-wrap search">

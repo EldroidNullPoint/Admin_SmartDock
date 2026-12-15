@@ -322,3 +322,10 @@ export function useUserReports() {
     }),
   });
 }
+
+export function useRfidLossReports() {
+  return useCollection("rfidLossReports", {
+    sort: (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
+    mapDoc: (d) => ({ ...d, createdAt: num(d.createdAt), reviewedAt: num(d.reviewedAt) }),
+  });
+}

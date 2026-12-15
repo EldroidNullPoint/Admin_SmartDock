@@ -224,3 +224,23 @@ export async function decideExtension(requestId, decision, reason) {
       { status: "pending", dueAt: equipment.dueAt }, { status: decision.toLowerCase() }, now));
   });
 }
+/** Admin resolves a borrower lost-RFID report (audit-logged). */
+export async function resolveLostReport(report, status, resolution = "") {
+  if (!report?.id) throw new Error("INVALID_REPORT");
+  const admin = actor();
+  const now = Date.now();
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, "rfidLossReports", report.id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("REPORT_NOT_FOUND");
+    tx.update(ref, {
+      status,
+      resolution: (resolution || "").slice(0, 500),
+      reviewedBy: admin.uid,
+      reviewedByEmail: admin.email,
+      reviewedAt: now,
+    });
+    tx.set(auditRef(), auditRecord("report_review", "rfidLossReport", report.id,
+      resolution || `Lost RFID report marked ${status}`, { status: snap.data()?.status || "PENDING" }, { status }, now));
+  });
+}

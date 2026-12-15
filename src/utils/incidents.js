@@ -14,6 +14,7 @@ export const CAMERA_EVENT_LABELS = {
   [CAMERA_EVENT_TYPES.WRONG_COMPARTMENT_RETURN]: "Item returned to wrong compartment",
   [CAMERA_EVENT_TYPES.RFID_REPEATED_TAP]: "Repeated RFID tap during transaction",
   RFID_UNAUTHORIZED: "Unauthorized RFID card",
+  LOST_RFID_SCANNED: "Lost / disabled RFID card scanned",
 };
 
 /** Stable codes from doc 06 §2 (plus a generic RFID fallback). */
@@ -48,6 +49,7 @@ export const INCIDENT_CODE_LABELS = {
   BORROW_LIMIT_REACHED: "Borrow Limit Reached (Attempted Second Item)",
   RETURN_WITHOUT_BORROW: "Return Without Borrowing Record",
   RETURN_NOT_ALLOWED: "Return Not Allowed (Item Not Borrowed By User)",
+  LOST_RFID_SCANNED: "Lost / Disabled RFID Card Scanned",
 };
 
 const SEVERITY_BY_CODE = {
@@ -80,6 +82,7 @@ const SEVERITY_BY_CODE = {
   BORROW_LIMIT_REACHED: "LOW",
   RETURN_WITHOUT_BORROW: "MEDIUM",
   RETURN_NOT_ALLOWED: "HIGH",
+  LOST_RFID_SCANNED: "HIGH",
 };
 
 export function deriveIncidentCode(incident) {

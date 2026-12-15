@@ -3,8 +3,15 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useEquipment, useExtensionRequests, useNotifications, useTransactions, useUsers } from "../../hooks/useData";
 import { useMaintenance } from "../../hooks/useMaintenance";
-import { setMaintenanceMode } from "../../services/maintenanceService";
-import { MAINTENANCE_DEFAULT_MESSAGE } from "../../config/maintenance";
+import {
+  cancelMaintenanceSchedule,
+  scheduleMaintenance,
+  setMaintenanceMode,
+} from "../../services/maintenanceService";
+import {
+  MAINTENANCE_DEFAULT_MESSAGE,
+  defaultMaintenanceAnnouncement,
+} from "../../config/maintenance";
 import { useToast } from "../../context/ToastContext";
 import { SITE } from "../../config/site";
 import NotificationsPage from "../../pages/NotificationsPage";
@@ -73,6 +80,9 @@ export default function AppShell() {
   const [maintenanceModal, setMaintenanceModal] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+  const [maintStart, setMaintStart] = useState("");
+  const [maintEnd, setMaintEnd] = useState("");
+  const [maintMsg, setMaintMsg] = useState("");
   const [graceUntil, setGraceUntil] = useState(0);
   const [graceNow, setGraceNow] = useState(() => Date.now());
   useEffect(() => {
@@ -132,10 +142,91 @@ export default function AppShell() {
     });
   };
 
-  const applyMaintenance = async () => {
+  const toLocalInput = (ms) => {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const openMaintenanceModal = () => {
+    const now = Date.now();
+    const upcomingStart = maintenance.scheduledStartAt > now ? maintenance.scheduledStartAt : 0;
+    const upcomingEnd = upcomingStart && maintenance.scheduledEndAt > upcomingStart ? maintenance.scheduledEndAt : 0;
+    const defaultStart = new Date(now + 30 * 60 * 1000);
+    defaultStart.setSeconds(0, 0);
+    setMaintStart(toLocalInput(upcomingStart || defaultStart.getTime()));
+    setMaintEnd(upcomingEnd ? toLocalInput(upcomingEnd) : "");
+    setMaintMsg("");
+    setMaintenanceModal(true);
+  };
+
+  const parseLocalInput = (value) => {
+    if (!value) return 0;
+    const ms = new Date(value).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  };
+
+  const submitSchedule = async () => {
+    const startAt = parseLocalInput(maintStart);
+    const endAt = parseLocalInput(maintEnd);
+    if (!startAt) {
+      toast.error("Choose a valid maintenance start date and time.");
+      return;
+    }
+    if (endAt && endAt <= startAt) {
+      toast.error("The maintenance end time must be after the start time.");
+      return;
+    }
+    if (endAt && endAt <= Date.now()) {
+      toast.error("The maintenance end time is already in the past.");
+      return;
+    }
     setMaintenanceBusy(true);
     try {
-      const next = !maintenance.enabled;
+      const result = await scheduleMaintenance({
+        startAt,
+        endAt,
+        message:
+          maintMsg.trim() ||
+          defaultMaintenanceAnnouncement(startAt, endAt),
+      });
+      const startsNow = startAt <= Date.now() + 15_000;
+      toast.success(
+        startsNow
+          ? "Maintenance scheduled and announcement sent. It will activate within a few seconds."
+          : `Maintenance scheduled for ${new Date(startAt).toLocaleString()} and announced to borrowers.`,
+      );
+      setMaintenanceModal(false);
+      if (startsNow) {
+        const until = Date.now() + 20_000;
+        setGraceNow(Date.now());
+        setGraceUntil(until);
+      }
+      return result;
+    } catch (error) {
+      toast.error(error?.message || "Could not schedule maintenance.");
+    } finally {
+      setMaintenanceBusy(false);
+    }
+  };
+
+  const cancelSchedule = async () => {
+    setMaintenanceBusy(true);
+    try {
+      await cancelMaintenanceSchedule();
+      toast.success("Scheduled maintenance cancelled.");
+      setMaintenanceModal(false);
+    } catch (error) {
+      toast.error(error?.message || "Could not cancel the maintenance schedule.");
+    } finally {
+      setMaintenanceBusy(false);
+    }
+  };
+
+  const applyMaintenance = async (forceValue) => {
+    setMaintenanceBusy(true);
+    try {
+      const next = typeof forceValue === "boolean" ? forceValue : !maintenance.manualEnabled;
       await setMaintenanceMode(next, maintenance.message || MAINTENANCE_DEFAULT_MESSAGE);
       toast.success(next ? "Maintenance mode enabled." : "Maintenance mode disabled.");
       setMaintenanceModal(false);
@@ -266,12 +357,24 @@ export default function AppShell() {
               </button>
               <button
                 type="button"
-                className={`topbar-key topbar-maint-btn${maintenance.enabled ? " is-on" : ""}`}
-                onClick={() => setMaintenanceModal(true)}
-                title={maintenance.enabled ? "Maintenance mode is ON" : "Enable maintenance mode"}
+                className={`topbar-key topbar-maint-btn${maintenance.enabled ? " is-on" : ""}${maintenance.hasSchedule && !maintenance.enabled ? " is-scheduled" : ""}`}
+                onClick={openMaintenanceModal}
+                title={
+                  maintenance.enabled
+                    ? "Maintenance mode is ON"
+                    : maintenance.hasSchedule
+                      ? "Maintenance is scheduled"
+                      : "Schedule maintenance"
+                }
               >
                 <IconShield size={15} />
-                <span>{maintenance.enabled ? "Maint. ON" : "Maintenance"}</span>
+                <span>
+                  {maintenance.enabled
+                    ? "Maint. ON"
+                    : maintenance.hasSchedule
+                      ? "Scheduled"
+                      : "Maintenance"}
+                </span>
                 <span className="topbar-maint-led" aria-hidden="true" />
               </button>
             </div>
@@ -281,7 +384,31 @@ export default function AppShell() {
           <div className="connection-banner error" role="status">
             <div>
               <strong>Maintenance mode is ON</strong>
-              <span> Borrower apps are blocked and tower alerts are suppressed while items are added or replaced.</span>
+              <span>
+                {" "}
+                {maintenance.scheduleActive && !maintenance.manualEnabled
+                  ? "Scheduled maintenance is active. Borrower apps are blocked and tower alerts are suppressed."
+                  : "Borrower apps are blocked and tower alerts are suppressed while items are added or replaced."}
+              </span>
+            </div>
+          </div>
+        )}
+        {maintenance.hasSchedule && (
+          <div className="connection-banner syncing" role="status">
+            <div>
+              <strong>
+                {maintenance.scheduleActive
+                  ? "Scheduled maintenance is active"
+                  : "Maintenance scheduled"}
+              </strong>
+              <span>
+                {" "}
+                {new Date(maintenance.scheduledStartAt).toLocaleString()}
+                {maintenance.scheduledEndAt
+                  ? ` - ${new Date(maintenance.scheduledEndAt).toLocaleString()}`
+                  : " (until ended by an administrator)"}
+                {maintenance.announcement ? ` - "${maintenance.announcement}"` : ""}
+              </span>
             </div>
           </div>
         )}
@@ -354,19 +481,120 @@ export default function AppShell() {
         </Modal>
       )}
       {maintenanceModal && (
-        <ConfirmDialog
-          title={maintenance.enabled ? "Disable maintenance mode?" : "Enable maintenance mode?"}
-          message={
-            maintenance.enabled
-              ? "Borrower apps will become available again and tower alerts will resume."
-              : "Borrower apps will show a maintenance page and tower alerts will not be recorded as incidents while administrators add or replace items."
-          }
-          confirmLabel={maintenance.enabled ? "Disable maintenance" : "Enable maintenance"}
-          danger={!maintenance.enabled}
-          busy={maintenanceBusy}
-          onClose={() => setMaintenanceModal(false)}
-          onConfirm={applyMaintenance}
-        />
+        <Modal
+          title="Maintenance"
+          subtitle="Schedule a maintenance window. Borrowers are notified in advance and maintenance activates automatically at the scheduled time."
+          onClose={maintenanceBusy ? undefined : () => setMaintenanceModal(false)}
+          width={620}
+        >
+          {maintenance.enabled && (
+            <div className="card-muted" style={{ marginBottom: 12 }}>
+              <strong>
+                {maintenance.manualEnabled ? "Manual maintenance is ON" : "Scheduled maintenance is active"}
+              </strong>
+              <span className="meta">
+                {" "}
+                - borrower apps are blocked and tower alerts are suppressed.
+              </span>
+              {maintenance.manualEnabled && (
+                <div style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={maintenanceBusy}
+                    onClick={() => applyMaintenance(false)}
+                  >
+                    End maintenance now
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {maintenance.hasSchedule && (
+            <div className="card-muted" style={{ marginBottom: 12 }}>
+              <strong>
+                {maintenance.scheduleActive ? "Active schedule" : "Upcoming schedule"}
+              </strong>
+              <div className="meta" style={{ marginTop: 4 }}>
+                {new Date(maintenance.scheduledStartAt).toLocaleString()}
+                {maintenance.scheduledEndAt
+                  ? ` - ${new Date(maintenance.scheduledEndAt).toLocaleString()}`
+                  : " (until ended by an administrator)"}
+              </div>
+              {maintenance.announcement && (
+                <div className="meta" style={{ marginTop: 4 }}>Announcement: {maintenance.announcement}</div>
+              )}
+              <div style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={maintenanceBusy}
+                  onClick={cancelSchedule}
+                >
+                  Cancel schedule
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="maint-start">Maintenance start</label>
+            <input
+              id="maint-start"
+              type="datetime-local"
+              className="input"
+              value={maintStart}
+              onChange={(e) => setMaintStart(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="maint-end">Maintenance end (optional)</label>
+            <input
+              id="maint-end"
+              type="datetime-local"
+              className="input"
+              value={maintEnd}
+              onChange={(e) => setMaintEnd(e.target.value)}
+            />
+            <span className="field-hint">
+              Leave blank to keep maintenance active until an administrator ends it manually.
+            </span>
+          </div>
+          <div className="field">
+            <label htmlFor="maint-msg">Announcement to borrowers (optional)</label>
+            <textarea
+              id="maint-msg"
+              className="textarea"
+              rows={3}
+              maxLength={500}
+              value={maintMsg}
+              onChange={(e) => setMaintMsg(e.target.value)}
+              placeholder="Leave blank to use the automatic announcement: scheduled maintenance day/time and a warning not to use SmartDock."
+            />
+            <span className="field-hint">
+              Sent as a notification to all borrowers with notifications enabled. They will also see the
+              announcement in the app, and the full-screen maintenance page appears automatically when the
+              window starts.
+            </span>
+          </div>
+          <div className="modal-actions eq-modal-footer">
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={maintenanceBusy}
+              onClick={() => applyMaintenance(true)}
+            >
+              Enable now (emergency)
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={maintenanceBusy}
+              onClick={submitSchedule}
+            >
+              {maintenanceBusy ? "Saving..." : "Schedule & announce"}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

@@ -153,7 +153,7 @@ export default function BoxesPage() {
         <EmptyState
           icon={<IconBox size={24} />}
           title="No boxes registered"
-          hint="Add boxes on the Equipment page. Sensor readings will appear here once the tower publishes them."
+          hint="Add boxes on the Items page. Sensor readings will appear here once the tower publishes them."
         />
       ) : (
         <div className="box-grid box-grid--2x2">

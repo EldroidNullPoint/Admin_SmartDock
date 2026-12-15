@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { friendlyAuthError } from "../services/errors";
 import { isValidEmail } from "../utils/validators";
@@ -90,7 +90,6 @@ export default function LoginPage() {
             {error && <span className="field-error">{error}</span>}
           </div>
           <div className="row-between">
-            <Link to="/forgot-password">Forgot password?</Link>
           </div>
           <button className="btn btn-primary btn-lg btn-block" type="submit" disabled={busy}>
             {busy ? <Spinner light /> : "Login"}

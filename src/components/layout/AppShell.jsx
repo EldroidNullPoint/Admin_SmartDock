@@ -35,7 +35,7 @@ const NAV = [
     icon: IconGrid,
     children: [
       { to: "/surveillance", label: "Surveillance" },
-      { to: "/equipment", label: "Equipment" },
+      { to: "/equipment", label: "Items" },
     ],
   },
   {
@@ -55,7 +55,7 @@ const NAV = [
 
 const TITLES = {
   "/": "Dashboard",
-  "/equipment": "Equipment",
+  "/equipment": "Items",
   "/boxes": "Box monitoring",
   "/borrowers": "Borrowers",
   "/registrations": "Registrations",

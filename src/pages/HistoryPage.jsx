@@ -167,7 +167,7 @@ export default function HistoryPage() {
                 <th>Status</th>
                 <th>Source</th>
                 <th>Borrower</th>
-                <th>Equipment</th>
+                <th>Item</th>
                 <th>Box</th>
                 <th>Note</th>
                 <th style={{ textAlign: "right" }}>Photo</th>

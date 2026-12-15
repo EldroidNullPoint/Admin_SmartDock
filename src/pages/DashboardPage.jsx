@@ -129,8 +129,8 @@ export default function DashboardPage() {
         {visibleBoxes.length === 0 ? (
           <EmptyState
             icon={<IconBox size={24} />}
-            title="No equipment has been registered"
-            hint="Add boxes from the Equipment page; they will appear here as soon as they exist in Firestore."
+            title="No items have been registered"
+            hint="Add boxes from the Items page; they will appear here as soon as they exist in Firestore."
             action={
               <Link className="btn btn-primary" to="/equipment">
                 Go to Equipment

@@ -119,7 +119,7 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
         <div className="eq-modal-hero">
           <div className="eq-photo-panel">
             <div className="eq-photo-frame">
-              <img src={preview} alt={name ? `${name} preview` : "Equipment photo preview"} />
+              <img src={preview} alt={name ? `${name} preview` : "Item photo preview"} />
             </div>
             <div className="eq-photo-actions">
               <label className="btn btn-outline btn-sm" htmlFor="eq-image">

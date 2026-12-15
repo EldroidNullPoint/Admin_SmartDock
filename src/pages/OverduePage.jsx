@@ -177,7 +177,7 @@ export default function OverduePage() {
                   <tr>
                     <th>When</th>
                     <th>Borrower</th>
-                    <th>Equipment</th>
+                    <th>Item</th>
                     <th>Box</th>
                   </tr>
                 </thead>

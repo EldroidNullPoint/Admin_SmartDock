@@ -97,7 +97,7 @@ export default function ExtensionRequestsPage() {
               <thead>
                 <tr>
                   <th>Borrower</th>
-                  <th>Equipment</th>
+                  <th>Item</th>
                   <th>Current due</th>
                   <th>Requested</th>
                   <th>Reason</th>

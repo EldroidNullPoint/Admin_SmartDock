@@ -109,7 +109,7 @@ export default function SurveillancePage() {
         <div>
           <h1>24-hour surveillance</h1>
           <p className="sub">
-            {summary.complete} complete · {summary.recording} recording · {summary.failed} failed · {summary.incidents} linked incident{summary.incidents === 1 ? "" : "s"} · {sizeLabel(summary.bytes)} on disk
+            {summary.complete} complete · {summary.recording} recording · {summary.failed} failed · {summary.incidents} linked incident{summary.incidents === 1 ? "" : "s"} · {sizeLabel(summary.bytes)} recorded
           </p>
         </div>
         <div className="actions">
@@ -121,7 +121,7 @@ export default function SurveillancePage() {
         <div className="card-header">
           <div>
             <div className="section-title">Live camera</div>
-            <div className="section-sub">Live MJPEG feed from SmartDock_Snek.</div>
+            <div className="section-sub">Live camera feed from the SmartDock tower.</div>
           </div>
           <div className="actions">
             <span className={`pill ${health?.cameraConnected ? "pill-available" : "pill-overdue"}`}>
@@ -137,9 +137,7 @@ export default function SurveillancePage() {
         </div>
         {liveError ? (
           <div className="card-error">
-            Live feed is not reachable at <span className="mono">{SURVEILLANCE_LIVE_URL}</span>.
-            Start Snek, keep the monitoring laptop running, and open this dashboard on that laptop.
-            If the dashboard is served over HTTPS, use an HTTPS stream URL or a tunnel.
+            Live camera feed is currently unavailable. Check that the camera is online and try reconnecting.
           </div>
         ) : (
           <img
@@ -150,10 +148,6 @@ export default function SurveillancePage() {
             style={{ width: "100%", maxHeight: 480, objectFit: "contain", borderRadius: 8, background: "#000" }}
           />
         )}
-        <div className="meta mt-8">
-          Default stream: <span className="mono">{SURVEILLANCE_LIVE_URL}</span>. Set
-          <span className="mono"> VITE_SURVEILLANCE_LIVE_URL</span> for a LAN or HTTPS URL.
-        </div>
       </div>
 
       <div className="card-muted mb-16">
@@ -171,11 +165,9 @@ export default function SurveillancePage() {
           <span className="pill pill-outline">Retention: {health?.surveillanceRetentionDays || 3} days</span>
         </div>
         <div className="meta mt-8">
-          Segments are recorded hourly by <span className="mono">SmartDock_Snek</span>. Clear hours are removed
-          after {health?.surveillanceRetentionDays || 3} days; hours with incidents are preserved. Download any
-          hour you need before it is deleted. Local playback and download work on the monitoring laptop, or from
-          another device when the Snek server is exposed on the LAN and SURVEILLANCE_BASE_URL is set. Remote
-          playback over the internet needs a tunnel or Storage signed URLs.
+          Segments are recorded hourly. Clear hours are removed after
+          {health?.surveillanceRetentionDays || 3} days; hours with incidents are preserved. Download any
+          hour you need before it is deleted.
         </div>
       </div>
 
@@ -263,12 +255,6 @@ export default function SurveillancePage() {
               }
             }}
           />
-          {playing.localUrl && !playing.playbackUrl ? (
-            <div className="meta mt-8">
-              Local/LAN URL. Open this page on the monitoring laptop or configure SURVEILLANCE_BASE_URL for
-              another device. Storage is only needed for internet playback.
-            </div>
-          ) : null}
           <div className="modal-actions">
             <a
               className="btn btn-outline"

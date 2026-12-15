@@ -170,7 +170,7 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
 
           {tab === "Extensions" &&
             (loans.length === 0 ? (
-              <div className="card-muted">This borrower is not holding any equipment.</div>
+              <div className="card-muted">This borrower is not holding any items.</div>
             ) : (
               loans.map((e) => (
                 <div key={e.id} className="row-card">

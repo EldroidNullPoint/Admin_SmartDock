@@ -113,7 +113,7 @@ export function useNow(intervalMs = 30000) {
 export function useEquipment() {
   const res = useCollection("equipment", {
     mapDoc: mapEquipment,
-    sort: (a, b) => a.boxNumber - b.boxNumber || a.id.localeCompare(b.id),
+    sort: (a, b) => (a.boxNumber || 999) - (b.boxNumber || 999) || a.id.localeCompare(b.id),
   });
   const now = useNow();
   const { isOverdue, isEscalated, dueState } = useLoanHelpers();

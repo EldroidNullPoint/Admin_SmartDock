@@ -22,7 +22,7 @@ import {
 } from "../utils/loan";
 import { boxId } from "../utils/validators";
 import { compressEquipmentImage } from "../utils/equipmentImageUpload";
-import { EQUIPMENT_STATUS } from "../config/operations";
+import { EQUIPMENT_STATUS, MAX_BOXES } from "../config/operations";
 
 const ref = (id) => doc(db, "equipment", id);
 
@@ -42,6 +42,7 @@ function auditRecord(action, targetId, reason, previousState, resultingState, no
 
 const EDITABLE_STATUSES = new Set([
   EQUIPMENT_STATUS.AVAILABLE,
+  EQUIPMENT_STATUS.RESERVE,
   EQUIPMENT_STATUS.MAINTENANCE,
   EQUIPMENT_STATUS.MISSING,
   EQUIPMENT_STATUS.INACTIVE,
@@ -67,14 +68,25 @@ const newBoxDoc = (name, category, boxNumber, status, allowedDurationMinutes, de
 });
 
 export async function addBox({ name, category, boxNumber, imageFile, status, allowedDurationMinutes, deviceId, itemId, itemTagUid }) {
-  const id = boxId(boxNumber);
+  const parsedBoxNumber = Number(boxNumber);
+  if (!Number.isInteger(parsedBoxNumber) || parsedBoxNumber < 0 || parsedBoxNumber > MAX_BOXES) {
+    throw new Error("INVALID_BOX_NUMBER");
+  }
+  const now = Date.now();
+  const isReserve = parsedBoxNumber === 0;
+  const id = isReserve ? `item_${now}` : boxId(parsedBoxNumber);
   const existing = await getDoc(ref(id));
   if (existing.exists()) throw new Error("ALREADY_EXISTS");
-  const nextStatus = EDITABLE_STATUSES.has(status) ? status : EQUIPMENT_STATUS.AVAILABLE;
+  const nextStatus = isReserve
+    ? status && status !== EQUIPMENT_STATUS.AVAILABLE && EDITABLE_STATUSES.has(status)
+      ? status
+      : EQUIPMENT_STATUS.RESERVE
+    : EDITABLE_STATUSES.has(status)
+      ? status
+      : EQUIPMENT_STATUS.AVAILABLE;
   const imageData = imageFile ? await compressEquipmentImage(imageFile) : null;
-  const now = Date.now();
   const body = {
-    ...newBoxDoc(name.trim(), category.trim(), boxNumber, nextStatus, allowedDurationMinutes, deviceId, now, itemId, itemTagUid),
+    ...newBoxDoc(name.trim(), category.trim(), parsedBoxNumber, nextStatus, allowedDurationMinutes, deviceId, now, itemId, itemTagUid),
     ...(imageData ? { imageData } : {}),
   };
   const batch = writeBatch(db);
@@ -95,6 +107,10 @@ export async function addBox({ name, category, boxNumber, imageFile, status, all
 }
 
 export async function editBox(id, { name, category, boxNumber, imageFile, removeImage, status, allowedDurationMinutes, deviceId, itemId, itemTagUid }) {
+  const parsedBoxNumber = Number(boxNumber);
+  if (!Number.isInteger(parsedBoxNumber) || parsedBoxNumber < 0 || parsedBoxNumber > MAX_BOXES) {
+    throw new Error("INVALID_BOX_NUMBER");
+  }
   const equipmentRef = ref(id);
   const current = await getDoc(equipmentRef);
   if (!current.exists()) throw new Error("NOT_FOUND");
@@ -115,7 +131,8 @@ export async function editBox(id, { name, category, boxNumber, imageFile, remove
   // A borrowed box's status is owned by the borrow/return flow. Only allow
   // administrative status changes when the item is not currently on loan.
   if (currentData.status !== EQUIPMENT_STATUS.BORROWED && EDITABLE_STATUSES.has(status)) {
-    updates.status = status;
+    updates.status =
+      parsedBoxNumber === 0 && status === EQUIPMENT_STATUS.AVAILABLE ? EQUIPMENT_STATUS.RESERVE : status;
   }
   if (imageData) {
     updates.imageData = imageData;

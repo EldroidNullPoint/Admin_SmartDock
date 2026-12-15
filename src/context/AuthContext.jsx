@@ -7,6 +7,7 @@ import {
 } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
+import { isUiPreview, PREVIEW_USER } from "../preview/mockData";
 
 const AuthContext = createContext(null);
 
@@ -15,10 +16,11 @@ const AuthContext = createContext(null);
  * An account is an administrator when a document admins/{uid} exists.
  */
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [status, setStatus] = useState("loading");
+  const [user, setUser] = useState(() => (isUiPreview ? PREVIEW_USER : null));
+  const [status, setStatus] = useState(() => (isUiPreview ? "admin" : "loading"));
 
   useEffect(() => {
+    if (isUiPreview) return undefined;
     return onAuthStateChanged(auth, async (u) => {
       if (!u) {
         setUser(null);
@@ -43,9 +45,16 @@ export function AuthProvider({ children }) {
       user,
       status,
       isAdmin: status === "admin",
-      login: (email, password) => signInWithEmailAndPassword(auth, email, password),
-      logout: () => signOut(auth),
-      resetPassword: (email) => sendPasswordResetEmail(auth, email),
+      login: (email, password) =>
+        isUiPreview
+          ? Promise.resolve(setUser(PREVIEW_USER), setStatus("admin"))
+          : signInWithEmailAndPassword(auth, email, password),
+      logout: () =>
+        isUiPreview
+          ? Promise.resolve(setUser(null), setStatus("signedOut"))
+          : signOut(auth),
+      resetPassword: (email) =>
+        isUiPreview ? Promise.resolve() : sendPasswordResetEmail(auth, email),
     }),
     [user, status],
   );

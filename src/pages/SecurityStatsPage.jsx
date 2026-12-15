@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useIncidents } from "../hooks/useIncidents";
 import { severityForCode } from "../utils/incidents";
 import { INCIDENT_SEVERITY, INCIDENT_STATUS } from "../config/operations";
-import { EmptyState, ErrorCard, PageLoading } from "../components/ui";
+import { AnimatedNumber, EmptyState, ErrorCard, PageLoading } from "../components/ui";
 import { IconClock, IconShield } from "../components/ui/Icons";
 
 const localDate = (date = new Date()) => {
@@ -79,16 +79,8 @@ export default function SecurityStatsPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Security statistics</h1>
-          <p className="sub">
-            Hourly security counts for {date} · video playback and 24-hour segments are not implemented yet
-          </p>
-        </div>
-        <div className="actions">
-          <input className="input" type="date" value={date} onChange={(event) => setDate(event.target.value)} aria-label="Statistics date" />
-        </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
+        <input className="input" style={{ width: "auto", borderRadius: 10, height: 38 }} type="date" value={date} onChange={(event) => setDate(event.target.value)} aria-label="Statistics date" />
       </div>
 
       <div className="card-muted mb-16">
@@ -100,27 +92,27 @@ export default function SecurityStatsPage() {
       <div className="stat-grid">
         <div className="stat-tile tone-dark">
           <span className="label">Incidents</span>
-          <span className="value">{summary.total}</span>
+          <span className="value"><AnimatedNumber value={summary.total} /></span>
           <span className="hint">{summary.open} still open</span>
         </div>
         <div className={`stat-tile${summary.highCritical ? " tone-red" : ""}`}>
           <span className="label">High / critical</span>
-          <span className="value">{summary.highCritical}</span>
+          <span className="value"><AnimatedNumber value={summary.highCritical} /></span>
           <span className="hint">require review</span>
         </div>
         <div className="stat-tile">
           <span className="label">Invalid RFID</span>
-          <span className="value">{summary.invalidRfid}</span>
+          <span className="value"><AnimatedNumber value={summary.invalidRfid} /></span>
           <span className="hint">card/account denials</span>
         </div>
         <div className="stat-tile">
           <span className="label">Unauthorized movements</span>
-          <span className="value">{summary.movements}</span>
+          <span className="value"><AnimatedNumber value={summary.movements} /></span>
           <span className="hint">removal / placement</span>
         </div>
         <div className="stat-tile">
           <span className="label">System alerts</span>
-          <span className="value">{summary.system}</span>
+          <span className="value"><AnimatedNumber value={summary.system} /></span>
           <span className="hint">not borrower misconduct</span>
         </div>
       </div>

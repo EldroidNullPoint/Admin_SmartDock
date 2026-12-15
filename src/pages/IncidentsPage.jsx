@@ -158,43 +158,31 @@ export default function IncidentsPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Incidents</h1>
-          <p className="sub">
-            {counts.open} open · {counts[INCIDENT_STATUS.ESCALATED]} escalated · {counts[INCIDENT_STATUS.RESOLVED]} resolved · {counts[INCIDENT_STATUS.DISMISSED]} dismissed · {counts.archived} archived
-          </p>
-        </div>
-        <div className="actions">
-          <Link className="btn btn-outline" to="/security-stats">
-            <IconClock size={18} />
-            Security stats
-          </Link>
-          <button
-            className="btn btn-outline"
-            onClick={() => setLogging(true)}
-            disabled={equipment.length === 0}
-          >
-            <IconPlus size={18} />
-            Log incident
-          </button>
-          <button
-            className="btn btn-amber"
-            onClick={() => setRestricting(true)}
-            disabled={restrictableBoxIds.length === 0 || busyKey === "restrict"}
-          >
-            <IconShield size={18} />
-            Restrict boxes ({restrictableBoxIds.length})
-          </button>
-          <button
-            className="btn btn-danger"
-            onClick={() => setFlushing(true)}
-            disabled={activeCount === 0 || busyKey === "flush"}
-          >
-            <IconTrash size={18} />
-            Archive all
-          </button>
-        </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
+        <button
+          className="btn btn-outline"
+          onClick={() => setLogging(true)}
+          disabled={equipment.length === 0}
+        >
+          <IconPlus size={18} />
+          Log incident
+        </button>
+        <button
+          className="btn btn-amber"
+          onClick={() => setRestricting(true)}
+          disabled={restrictableBoxIds.length === 0 || busyKey === "restrict"}
+        >
+          <IconShield size={18} />
+          Restrict boxes ({restrictableBoxIds.length})
+        </button>
+        <button
+          className="btn btn-danger"
+          onClick={() => setFlushing(true)}
+          disabled={activeCount === 0 || busyKey === "flush"}
+        >
+          <IconTrash size={18} />
+          Archive all
+        </button>
       </div>
 
       <div className="card-muted mb-16">

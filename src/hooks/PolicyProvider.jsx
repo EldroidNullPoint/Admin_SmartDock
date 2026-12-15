@@ -4,6 +4,7 @@ import { db } from "../firebase";
 import { POLICY_SCHEMA_DEFAULTS } from "../config/policy";
 import { useAuth } from "../context/AuthContext";
 import { PolicyContext } from "./policyContext";
+import { isUiPreview, PREVIEW_POLICY } from "../preview/mockData";
 
 /**
  * Reads the shared borrowing policy from appConfig/borrowingPolicy. The
@@ -12,12 +13,21 @@ import { PolicyContext } from "./policyContext";
  */
 export function PolicyProvider({ children }) {
   const { status } = useAuth();
-  const [policy, setPolicy] = useState(POLICY_SCHEMA_DEFAULTS);
-  const [configured, setConfigured] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [policy, setPolicy] = useState(() =>
+    isUiPreview ? PREVIEW_POLICY : POLICY_SCHEMA_DEFAULTS,
+  );
+  const [configured, setConfigured] = useState(isUiPreview);
+  const [loading, setLoading] = useState(!isUiPreview);
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    if (isUiPreview) {
+      setPolicy(PREVIEW_POLICY);
+      setConfigured(true);
+      setError(null);
+      setLoading(false);
+      return undefined;
+    }
     if (status !== "admin") {
       setPolicy(POLICY_SCHEMA_DEFAULTS);
       setConfigured(false);

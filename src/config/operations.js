@@ -2,12 +2,14 @@
 // Business rules (loan length, grace period) stay in config/policy.js and
 // appConfig/borrowingPolicy; these values only describe monitoring windows.
 
+export const MAX_BOXES = 4;
 export const DEVICE_OFFLINE_AFTER_MINUTES = 10;
 export const SENSOR_STALE_AFTER_MINUTES = 15;
 
 export const EQUIPMENT_STATUS = Object.freeze({
   AVAILABLE: "available",
   BORROWED: "borrowed",
+  RESERVE: "reserve",
   MAINTENANCE: "maintenance",
   MISSING: "missing",
   INACTIVE: "inactive",
@@ -15,6 +17,7 @@ export const EQUIPMENT_STATUS = Object.freeze({
 
 export const EQUIPMENT_STATUS_OPTIONS = [
   { value: EQUIPMENT_STATUS.AVAILABLE, label: "Available" },
+  { value: EQUIPMENT_STATUS.RESERVE, label: "Reserve" },
   { value: EQUIPMENT_STATUS.MAINTENANCE, label: "Maintenance" },
   { value: EQUIPMENT_STATUS.MISSING, label: "Missing" },
   { value: EQUIPMENT_STATUS.INACTIVE, label: "Inactive" },
@@ -26,6 +29,7 @@ export const EQUIPMENT_STATUS_FILTERS = [
   { value: EQUIPMENT_STATUS.BORROWED, label: "Borrowed" },
   { value: "due_soon", label: "Due soon" },
   { value: "overdue", label: "Overdue" },
+  { value: EQUIPMENT_STATUS.RESERVE, label: "Reserve" },
   { value: EQUIPMENT_STATUS.MAINTENANCE, label: "Maintenance" },
   { value: EQUIPMENT_STATUS.MISSING, label: "Missing" },
   { value: EQUIPMENT_STATUS.INACTIVE, label: "Inactive" },

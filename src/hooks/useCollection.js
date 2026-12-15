@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { collection, limit, onSnapshot, orderBy, query } from "firebase/firestore";
 import { db } from "../firebase";
+import { isUiPreview, PREVIEW_COLLECTIONS } from "../preview/mockData";
 
 /**
  * Live Firestore listener on a whole collection (the data set is small: one
@@ -12,15 +13,29 @@ import { db } from "../firebase";
  */
 export function useCollection(name, { sort, filter, orderByField, limitTo, mapDoc } = {}) {
   const [docs, setDocs] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!isUiPreview);
   const [error, setError] = useState(null);
-  const [fromCache, setFromCache] = useState(true);
+  const [fromCache, setFromCache] = useState(!isUiPreview);
   const [lastSyncedAt, setLastSyncedAt] = useState(() => {
     const stored = Number(localStorage.getItem(`smartdock:last-sync:${name}`));
     return Number.isFinite(stored) && stored > 0 ? stored : null;
   });
 
   useEffect(() => {
+    if (isUiPreview) {
+      let rows = (PREVIEW_COLLECTIONS[name] || []).map((d) =>
+        mapDoc ? mapDoc({ ...d }) : { ...d },
+      );
+      if (sort) rows = rows.sort(sort);
+      if (limitTo) rows = rows.slice(0, limitTo);
+      setDocs(rows);
+      setLoading(false);
+      setError(null);
+      setFromCache(false);
+      setLastSyncedAt(Date.now());
+      return undefined;
+    }
+
     setLoading(true);
     setError(null);
     let ref = collection(db, name);

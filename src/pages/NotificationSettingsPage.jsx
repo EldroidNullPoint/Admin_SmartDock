@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { NOTIFICATION_SETTING_FIELDS, NOTIFICATION_SETTINGS_DEFAULTS } from "../config/notifications";
+import { isUiPreview, PREVIEW_NOTIFICATION_SETTINGS } from "../preview/mockData";
 import { saveNotificationSettings } from "../services/notificationSettingsService";
 import { friendlyError } from "../services/errors";
 import { useToast } from "../context/ToastContext";
@@ -16,18 +17,26 @@ export default function NotificationSettingsPage() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => onSnapshot(
-    doc(db, "notificationSettings", "admin"),
-    (snapshot) => {
-      setSettings({ ...NOTIFICATION_SETTINGS_DEFAULTS, ...(snapshot.exists() ? snapshot.data() : {}) });
-      setConfigured(snapshot.exists());
+  useEffect(() => {
+    if (isUiPreview) {
+      setSettings(PREVIEW_NOTIFICATION_SETTINGS);
+      setConfigured(true);
       setLoading(false);
-    },
-    (listenerError) => {
-      setError(listenerError);
-      setLoading(false);
-    },
-  ), []);
+      return undefined;
+    }
+    return onSnapshot(
+      doc(db, "notificationSettings", "admin"),
+      (snapshot) => {
+        setSettings({ ...NOTIFICATION_SETTINGS_DEFAULTS, ...(snapshot.exists() ? snapshot.data() : {}) });
+        setConfigured(snapshot.exists());
+        setLoading(false);
+      },
+      (listenerError) => {
+        setError(listenerError);
+        setLoading(false);
+      },
+    );
+  }, []);
 
   const save = async (event) => {
     event.preventDefault();
@@ -52,13 +61,6 @@ export default function NotificationSettingsPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Notification settings</h1>
-          <p className="sub">Which security and operational events should alert administrators</p>
-        </div>
-      </div>
-
       <div className="card-muted mb-16">
         These settings are stored in <span className="mono">notificationSettings/admin</span>. The backend/notification
         sender must read them when it is implemented; the web UI alone does not deliver email or push notifications.

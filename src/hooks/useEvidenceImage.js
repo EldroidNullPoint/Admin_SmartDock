@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bytes, doc, getDocFromServer } from "firebase/firestore";
 import { db } from "../firebase";
+import { isUiPreview } from "../preview/mockData";
 
 const cache = new Map();
 const pending = new Map();
@@ -31,7 +32,7 @@ export function useEvidenceImage(eventId) {
   });
 
   useEffect(() => {
-    if (!eventId) {
+    if (!eventId || isUiPreview) {
       setState({ src: null, error: null, loading: false });
       return undefined;
     }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Spinner } from "../ui";
 import { boxId } from "../../utils/validators";
 import { EQUIPMENT_PLACEHOLDER_IMAGE } from "../../config/site";
-import { EQUIPMENT_STATUS, EQUIPMENT_STATUS_OPTIONS } from "../../config/operations";
+import { EQUIPMENT_STATUS, EQUIPMENT_STATUS_OPTIONS, MAX_BOXES } from "../../config/operations";
 
 /** Add or edit a SmartDock box. `existing` = all equipment docs (to check numbers). */
 export default function EquipmentFormModal({ initial, existing, busy, onSubmit, onClose }) {
@@ -13,16 +13,27 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
   );
   const [name, setName] = useState(initial?.name || "");
   const [category, setCategory] = useState(initial?.category || categories[0] || "");
-  const [boxNumber, setBoxNumber] = useState(initial?.boxNumber || nextFreeNumber(existing));
+  const [useCustomCategory, setUseCustomCategory] = useState(
+    () => categories.length === 0 || Boolean(initial?.category && !categories.includes(initial.category)),
+  );
+  const [boxNumber, setBoxNumber] = useState(
+    editing ? Number(initial?.boxNumber || 0) : nextFreeNumber(existing),
+  );
+  const initialBox = editing ? Number(initial?.boxNumber || 0) : nextFreeNumber(existing);
   const [status, setStatus] = useState(
     initial?.status === EQUIPMENT_STATUS.BORROWED
       ? EQUIPMENT_STATUS.AVAILABLE
-      : initial?.status || EQUIPMENT_STATUS.AVAILABLE,
+      : initial?.status || (initialBox === 0 ? EQUIPMENT_STATUS.RESERVE : EQUIPMENT_STATUS.AVAILABLE),
   );
-  const [allowedDurationMinutes, setAllowedDurationMinutes] = useState(initial?.allowedDurationMinutes || 0);
-  const [deviceId, setDeviceId] = useState(initial?.deviceId || "");
-  const [itemId, setItemId] = useState(initial?.itemId || "");
-  const [itemTagUid, setItemTagUid] = useState(initial?.itemTagUid || "");
+  const initMins = initial?.allowedDurationMinutes > 0 ? initial.allowedDurationMinutes : 60;
+  const [durH, setDurH] = useState(() => pad2(Math.floor(initMins / 60)));
+  const [durM, setDurM] = useState(() => pad2(initMins % 60));
+  const [durS, setDurS] = useState("00");
+  const nextSeq = useMemo(() => nextItemSeq(existing), [existing]);
+  const deviceId =
+    initial?.deviceId || (Number(boxNumber) > 0 ? existing.find((e) => e.deviceId)?.deviceId || "tower-01" : "");
+  const itemId = initial?.itemId || `ITEM-${String(nextSeq).padStart(3, "0")}`;
+  const itemTagUid = initial?.itemTagUid || `E2801170000002${String(nextSeq).padStart(2, "0")}`;
   const [imageFile, setImageFile] = useState(null);
   const [localPreview, setLocalPreview] = useState("");
   const [removeImage, setRemoveImage] = useState(false);
@@ -45,19 +56,17 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
     if (!category.trim()) e.category = "Enter a category.";
     else if (category.trim().length > 40) e.category = "Keep the category under 40 characters.";
     const n = Number(boxNumber);
-    if (!Number.isInteger(n) || n < 1 || n > 99) e.boxNumber = "Box number must be a whole number from 1 to 99.";
-    else {
+    if (!Number.isInteger(n) || n < 0 || n > MAX_BOXES) {
+      e.boxNumber = `Choose Unassigned (Reserve) or a box from 1 to ${MAX_BOXES}.`;
+    } else if (n > 0) {
       const taken = existing.find((x) => x.boxNumber === n && x.id !== initial?.id);
       if (taken) e.boxNumber = `Box ${n} is already used by "${taken.name}".`;
       else if (!editing && existing.some((x) => x.id === boxId(n))) e.boxNumber = `Document ${boxId(n)} already exists.`;
     }
-    const duration = Number(allowedDurationMinutes);
-    if (!Number.isFinite(duration) || duration < 0 || (duration > 0 && duration < 15) || duration > 480) {
-      e.allowedDurationMinutes = "Use 0 to follow the shared policy, or 15–480 minutes.";
+    const totalSeconds = Number(durH || 0) * 3600 + Number(durM || 0) * 60 + Number(durS || 0);
+    if (!Number.isFinite(totalSeconds) || totalSeconds < 300) {
+      e.allowedDurationMinutes = "Minimum duration is 00:05:00.";
     }
-    if ((deviceId || "").trim().length > 64) e.deviceId = "Keep the device id under 64 characters.";
-    if ((itemId || "").trim().length > 64) e.itemId = "Keep the item id under 64 characters.";
-    if ((itemTagUid || "").trim().length > 64) e.itemTagUid = "Keep the item tag under 64 characters.";
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -65,12 +74,13 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
   const submit = (ev) => {
     ev.preventDefault();
     if (!validate()) return;
+    const totalSeconds = Number(durH || 0) * 3600 + Number(durM || 0) * 60 + Number(durS || 0);
     onSubmit({
       name: name.trim(),
       category: category.trim(),
       boxNumber: Number(boxNumber),
       status,
-      allowedDurationMinutes: Number(allowedDurationMinutes) || 0,
+      allowedDurationMinutes: Math.max(5, Math.round(totalSeconds / 60)),
       deviceId: (deviceId || "").trim(),
       itemId: (itemId || "").trim(),
       itemTagUid: (itemTagUid || "").trim(),
@@ -87,143 +97,46 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
         ? initial.imageUrl
         : EQUIPMENT_PLACEHOLDER_IMAGE);
 
+  const isReserve = Number(boxNumber) === 0;
+  const statusOptions = isReserve
+    ? EQUIPMENT_STATUS_OPTIONS.filter((o) => o.value !== EQUIPMENT_STATUS.AVAILABLE)
+    : EQUIPMENT_STATUS_OPTIONS;
+
   return (
     <Modal
-      title={editing ? `Edit ${initial.name}` : "Add a SmartDock box"}
-      subtitle={editing ? `Document id ${initial.id} stays the same.` : "The document id becomes box_NN from the box number."}
+      width={660}
+      title={editing ? `Edit ${initial.name}` : isReserve ? "Add reserve item" : "Add a SmartDock box"}
+      subtitle={
+        editing
+          ? `Document ID: ${initial.id}`
+          : isReserve
+            ? "Stored as Reserve — not assigned to one of the 4 physical boxes."
+            : "Document ID will be assigned as box_NN."
+      }
       onClose={busy ? undefined : onClose}
     >
-      <form onSubmit={submit} noValidate>
-        <div className="field">
-          <label htmlFor="eq-name">Item name</label>
-          <input id="eq-name" className={`input${errors.name ? " invalid" : ""}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="Item name" autoFocus />
-          {errors.name && <span className="field-error">{errors.name}</span>}
-        </div>
-        <div className="field">
-          <label htmlFor="eq-cat">Category</label>
-          <input
-            id="eq-cat"
-            className={`input${errors.category ? " invalid" : ""}`}
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            list="equipment-categories"
-            placeholder="Category name"
-          />
-          <datalist id="equipment-categories">
-            {categories.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-          {errors.category ? (
-            <span className="field-error">{errors.category}</span>
-          ) : (
-            <span className="field-hint">Use an existing category or type a new one.</span>
-          )}
-        </div>
-        <div className="field">
-          <label htmlFor="eq-box">Box number</label>
-          <input id="eq-box" className={`input${errors.boxNumber ? " invalid" : ""}`} type="number" min={1} max={99} value={boxNumber} onChange={(e) => setBoxNumber(e.target.value)} />
-          {errors.boxNumber ? (
-            <span className="field-error">{errors.boxNumber}</span>
-          ) : (
-            <span className="field-hint">Position in the tower, counted from the top.</span>
-          )}
-        </div>
-        {initial?.status === EQUIPMENT_STATUS.BORROWED ? (
-          <div className="field">
-            <label>Box status</label>
-            <div className="card-muted">Currently borrowed. Status is controlled by the borrow and return flow.</div>
-          </div>
-        ) : (
-          <div className="grid-2" style={{ gap: 12, gridTemplateColumns: "1fr 1fr" }}>
-            <div className="field" style={{ marginBottom: 0 }}>
-              <label htmlFor="eq-status">Box status</label>
-              <select id="eq-status" className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
-                {EQUIPMENT_STATUS_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
+      <form className="eq-modal-form" onSubmit={submit} noValidate>
+        <div className="eq-modal-hero">
+          <div className="eq-photo-panel">
+            <div className="eq-photo-frame">
+              <img src={preview} alt={name ? `${name} preview` : "Equipment photo preview"} />
             </div>
-            <div className="field" style={{ marginBottom: 0 }}>
-              <label htmlFor="eq-duration">Allowed duration (minutes)</label>
-              <input
-                id="eq-duration"
-                className={`input${errors.allowedDurationMinutes ? " invalid" : ""}`}
-                type="number"
-                min={0}
-                max={480}
-                value={allowedDurationMinutes}
-                onChange={(e) => setAllowedDurationMinutes(e.target.value)}
-              />
-              {errors.allowedDurationMinutes ? (
-                <span className="field-error">{errors.allowedDurationMinutes}</span>
-              ) : (
-                <span className="field-hint">0 uses the shared borrowing policy.</span>
-              )}
-            </div>
-          </div>
-        )}
-        <div className="field">
-          <label htmlFor="eq-device">Assigned device id</label>
-          <input
-            id="eq-device"
-            className={`input${errors.deviceId ? " invalid" : ""}`}
-            value={deviceId}
-            onChange={(e) => setDeviceId(e.target.value)}
-            placeholder="tower-01"
-          />
-          {errors.deviceId ? (
-            <span className="field-error">{errors.deviceId}</span>
-          ) : (
-            <span className="field-hint">Links this box to its ESP32 heartbeat in the devices collection.</span>
-          )}
-        </div>
-        <div className="grid-2" style={{ gap: 12, gridTemplateColumns: "1fr 1fr" }}>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="eq-item-id">Item ID</label>
-            <input
-              id="eq-item-id"
-              className={`input${errors.itemId ? " invalid" : ""}`}
-              value={itemId}
-              onChange={(e) => setItemId(e.target.value)}
-              placeholder="ITEM-0001"
-            />
-            {errors.itemId ? <span className="field-error">{errors.itemId}</span> : <span className="field-hint">Optional unique item identifier.</span>}
-          </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="eq-item-tag">Item tag UID</label>
-            <input
-              id="eq-item-tag"
-              className={`input mono${errors.itemTagUid ? " invalid" : ""}`}
-              value={itemTagUid}
-              onChange={(e) => setItemTagUid(e.target.value)}
-              placeholder="Per-item RFID / QR payload"
-            />
-            {errors.itemTagUid ? <span className="field-error">{errors.itemTagUid}</span> : <span className="field-hint">Used when item-level identification is enabled.</span>}
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="eq-image">Equipment photo</label>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <img
-              src={preview}
-              alt={name ? `${name} preview` : "Equipment photo preview"}
-              style={{ width: 84, height: 84, borderRadius: 6, objectFit: "cover", flex: "0 0 auto" }}
-            />
-            <div style={{ minWidth: 0 }}>
+            <div className="eq-photo-actions">
+              <label className="btn btn-outline btn-sm" htmlFor="eq-image">
+                Upload photo
+              </label>
               <input
                 id="eq-image"
-                className="input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 disabled={busy}
+                hidden
                 onChange={(event) => {
                   setImageFile(event.target.files?.[0] || null);
                   setRemoveImage(false);
                   event.target.value = "";
                 }}
               />
-              <span className="field-hint">Compressed before saving; maximum image size 200 KB.</span>
               {(imageFile || initial?.imageData || initial?.imageUrl) && (
                 <button
                   type="button"
@@ -234,18 +147,218 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
                     setRemoveImage(Boolean(initial?.imageData || initial?.imageUrl || initial?.imagePath));
                   }}
                 >
-                  Use default photo
+                  Reset
                 </button>
               )}
             </div>
+            <span className="field-hint" style={{ textAlign: "center" }}>Max 200 KB</span>
+          </div>
+
+          <div className="eq-modal-identity">
+            <div className="field">
+              <label htmlFor="eq-name">Item name</label>
+              <input
+                id="eq-name"
+                className={`input${errors.name ? " invalid" : ""}`}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Item name"
+                autoFocus
+              />
+              {errors.name && <span className="field-error">{errors.name}</span>}
+            </div>
+
+            <div className="eq-modal-row-2">
+              <div className="field">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <label htmlFor="eq-cat">Category</label>
+                  {useCustomCategory && categories.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn-link"
+                      style={{ fontSize: 11, fontWeight: 600 }}
+                      onClick={() => {
+                        setUseCustomCategory(false);
+                        setCategory(categories[0] || "");
+                      }}
+                    >
+                      Choose existing
+                    </button>
+                  )}
+                </div>
+                {useCustomCategory || categories.length === 0 ? (
+                  <input
+                    id="eq-cat"
+                    className={`input${errors.category ? " invalid" : ""}`}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="New category name"
+                  />
+                ) : (
+                  <select
+                    id="eq-cat"
+                    className={`select${errors.category ? " invalid" : ""}`}
+                    value={category}
+                    onChange={(e) => {
+                      if (e.target.value === "__custom__") {
+                        setUseCustomCategory(true);
+                        setCategory("");
+                      } else {
+                        setCategory(e.target.value);
+                      }
+                    }}
+                  >
+                    {categories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ New category…</option>
+                  </select>
+                )}
+                {errors.category && <span className="field-error">{errors.category}</span>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="eq-box">Box assignment</label>
+                <select
+                  id="eq-box"
+                  className={`select${errors.boxNumber ? " invalid" : ""}`}
+                  value={boxNumber}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setBoxNumber(next);
+                    if (next === 0 && status === EQUIPMENT_STATUS.AVAILABLE) {
+                      setStatus(EQUIPMENT_STATUS.RESERVE);
+                    } else if (next > 0 && status === EQUIPMENT_STATUS.RESERVE) {
+                      setStatus(EQUIPMENT_STATUS.AVAILABLE);
+                    }
+                  }}
+                >
+                  <option value={0}>No box (Reserve)</option>
+                  {Array.from({ length: MAX_BOXES }, (_, idx) => idx + 1).map((n) => {
+                    const taken = existing.find((x) => x.boxNumber === n && x.id !== initial?.id);
+                    return (
+                      <option key={n} value={n} disabled={Boolean(taken)}>
+                        {taken ? `Box ${String(n).padStart(2, "0")} — ${taken.name}` : `Box ${String(n).padStart(2, "0")}`}
+                      </option>
+                    );
+                  })}
+                </select>
+                {errors.boxNumber && <span className="field-error">{errors.boxNumber}</span>}
+              </div>
+            </div>
           </div>
         </div>
-        <div className="modal-actions">
+
+        <div className="eq-modal-section">
+          <div className="eq-modal-section-title mono">Operations</div>
+          {initial?.status === EQUIPMENT_STATUS.BORROWED ? (
+            <div className="card-muted">Currently borrowed. Status is controlled by the borrow and return flow.</div>
+          ) : (
+            <div className="eq-modal-row-2">
+              <div className="field">
+                <label htmlFor="eq-status">Item status</label>
+                <select id="eq-status" className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
+                  {statusOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {isReserve && <span className="field-hint">Unboxed items use Reserve instead of Available.</span>}
+              </div>
+              <div className="field">
+                <label htmlFor="eq-duration-hh">Allowed duration (HH:MM:SS)</label>
+                <div className={`eq-time-picker${errors.allowedDurationMinutes ? " invalid" : ""}`}>
+                  <input
+                    id="eq-duration-hh"
+                    aria-label="Hours"
+                    className="eq-time-seg mono"
+                    inputMode="numeric"
+                    maxLength={2}
+                    value={durH}
+                    onChange={(e) => setDurH(clampSegInput(e.target.value, 99))}
+                    onBlur={() => setDurH((v) => pad2(Math.min(99, Number(v || 0))))}
+                    onKeyDown={(e) => stepSeg(e, durH, 99, setDurH)}
+                  />
+                  <span className="eq-time-colon" aria-hidden="true">:</span>
+                  <input
+                    id="eq-duration-mm"
+                    aria-label="Minutes"
+                    className="eq-time-seg mono"
+                    inputMode="numeric"
+                    maxLength={2}
+                    value={durM}
+                    onChange={(e) => setDurM(clampSegInput(e.target.value, 59))}
+                    onBlur={() => setDurM((v) => pad2(Math.min(59, Number(v || 0))))}
+                    onKeyDown={(e) => stepSeg(e, durM, 59, setDurM)}
+                  />
+                  <span className="eq-time-colon" aria-hidden="true">:</span>
+                  <input
+                    id="eq-duration-ss"
+                    aria-label="Seconds"
+                    className="eq-time-seg mono"
+                    inputMode="numeric"
+                    maxLength={2}
+                    value={durS}
+                    onChange={(e) => setDurS(clampSegInput(e.target.value, 59))}
+                    onBlur={() => setDurS((v) => pad2(Math.min(59, Number(v || 0))))}
+                    onKeyDown={(e) => stepSeg(e, durS, 59, setDurS)}
+                  />
+                </div>
+                {errors.allowedDurationMinutes ? (
+                  <span className="field-error">{errors.allowedDurationMinutes}</span>
+                ) : (
+                  <span className="field-hint">Minimum 00:05:00</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="eq-modal-section">
+          <div className="eq-modal-section-title mono">Hardware &amp; RFID · Auto-assigned</div>
+          <div className="eq-modal-row-3">
+            <div className="field">
+              <label htmlFor="eq-device">Device ID</label>
+              <input
+                id="eq-device"
+                className="input mono"
+                value={deviceId || "Unassigned"}
+                readOnly
+                disabled
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="eq-item-id">Item ID</label>
+              <input
+                id="eq-item-id"
+                className="input mono"
+                value={itemId}
+                readOnly
+                disabled
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="eq-item-tag">Item tag UID</label>
+              <input
+                id="eq-item-tag"
+                className="input mono"
+                value={itemTagUid}
+                readOnly
+                disabled
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="modal-actions eq-modal-footer">
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? <Spinner sm light /> : editing ? "Save changes" : "Add box"}
+            {busy ? <Spinner sm light /> : editing ? "Save changes" : isReserve ? "Add item" : "Add box"}
           </button>
         </div>
       </form>
@@ -256,6 +369,33 @@ export default function EquipmentFormModal({ initial, existing, busy, onSubmit, 
 function nextFreeNumber(existing) {
   const used = new Set(existing.map((e) => e.boxNumber));
   let n = 1;
-  while (used.has(n)) n++;
-  return n;
+  while (used.has(n) && n <= MAX_BOXES) n++;
+  return n <= MAX_BOXES ? n : 0;
+}
+
+function pad2(n) {
+  return String(Math.max(0, Math.floor(n))).padStart(2, "0");
+}
+
+function clampSegInput(raw, max) {
+  const digits = raw.replace(/\D/g, "").slice(0, 2);
+  if (!digits) return "";
+  return Number(digits) > max ? pad2(max) : digits;
+}
+
+function stepSeg(e, value, max, setter) {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  const cur = Number(value || 0);
+  const next = e.key === "ArrowUp" ? (cur >= max ? 0 : cur + 1) : cur <= 0 ? max : cur - 1;
+  setter(pad2(next));
+}
+
+function nextItemSeq(existing) {
+  let max = existing.length;
+  for (const item of existing) {
+    const match = /^ITEM-(\d+)$/i.exec(item.itemId || "");
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return max + 1;
 }

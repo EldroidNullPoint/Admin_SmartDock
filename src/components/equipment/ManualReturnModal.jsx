@@ -2,6 +2,12 @@ import { useState } from "react";
 import { Modal, Spinner } from "../ui";
 import { IconUndo } from "../ui/Icons";
 
+const QUICK_REASONS = [
+  "Verified in box",
+  "RFID scan missed",
+  "Returned to staff",
+];
+
 export default function ManualReturnModal({ item, busy, onClose, onConfirm }) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -10,23 +16,46 @@ export default function ManualReturnModal({ item, busy, onClose, onConfirm }) {
     event.preventDefault();
     const value = reason.trim();
     if (value.length < 5) {
-      setError("Enter a reason of at least 5 characters.");
+      setError("Enter at least 5 characters.");
       return;
     }
     onConfirm(value);
   };
 
+  const bayCode = `BOX ${String(item.boxNumber || 0).padStart(2, "0")}`;
+
   return (
-    <Modal title={`Mark ${item.name} as returned?`} onClose={busy ? undefined : onClose}>
-      <form onSubmit={submit} noValidate>
-        <p>
-          This clears the loan held by {item.borrowedByName || "the borrower"}, records a return, and notifies them. Only do this after confirming the item is physically back in Box {item.boxNumber}.
-        </p>
-        <div className="field mt-16">
-          <label htmlFor="manual-return-reason">Reason for manual return</label>
+    <Modal title="Force return item?" subtitle={item.name} onClose={busy ? undefined : onClose}>
+      <form className="mr-form" onSubmit={submit} noValidate>
+        <div className="mr-summary">
+          <span className="box-bay-code mono">{bayCode}</span>
+          <span className="mr-borrower">
+            With <strong>{item.borrowedByName || "Unknown"}</strong>
+          </span>
+          <span className="mr-check">Confirm item is in box</span>
+        </div>
+
+        <div className="field">
+          <label htmlFor="manual-return-reason">Reason</label>
+          <div className="mr-quick-row">
+            {QUICK_REASONS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className={`mr-quick-chip${reason === preset ? " active" : ""}`}
+                onClick={() => {
+                  setReason(preset);
+                  setError("");
+                }}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
           <textarea
             id="manual-return-reason"
-            className={`textarea${error ? " invalid" : ""}`}
+            className={`textarea mr-textarea${error ? " invalid" : ""}`}
+            rows={2}
             value={reason}
             onChange={(event) => {
               setReason(event.target.value);
@@ -35,11 +64,12 @@ export default function ManualReturnModal({ item, busy, onClose, onConfirm }) {
             maxLength={500}
             required
             autoFocus
-            placeholder="For example: staff verified the equipment was returned to the box."
+            placeholder="Or type a short reason…"
           />
           {error && <span className="field-error">{error}</span>}
         </div>
-        <div className="modal-actions">
+
+        <div className="modal-actions eq-modal-footer">
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" className="btn btn-amber" disabled={busy}>
             {busy ? <Spinner sm /> : <IconUndo size={16} />}

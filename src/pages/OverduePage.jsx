@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useEquipment, useNotifications, useTransactions, useUsers } from "../hooks/useData";
+import { usePagination } from "../hooks/usePagination";
 import { useToast } from "../context/ToastContext";
 import { escalateOverdue, sendOverdueReminder } from "../services/alertService";
 import { forceReturn } from "../services/equipmentService";
 import ManualReturnModal from "../components/equipment/ManualReturnModal";
 import { friendlyError } from "../services/errors";
-import { duration, formatDateTime, fullName, notificationId, NOTIF_OVERDUE, TXN_OVERDUE } from "../utils/loan";
+import { formatDateTime, fullName, notificationId, NOTIF_OVERDUE, TXN_OVERDUE } from "../utils/loan";
 import { useLoanHelpers } from "../hooks/policyContext";
-import { ConfirmDialog, EmptyState, EquipmentThumb, ErrorCard, PageLoading, Spinner } from "../components/ui";
-import { IconAlert, IconBell, IconCheck, IconFlag, IconUndo } from "../components/ui/Icons";
+import { ConfirmDialog, EmptyState, EquipmentThumb, ErrorCard, PageLoading, Pagination, Spinner } from "../components/ui";
+import { IconBell, IconCheck, IconFlag, IconUndo } from "../components/ui/Icons";
 
 export default function OverduePage() {
   const toast = useToast();
@@ -17,13 +18,15 @@ export default function OverduePage() {
   const { docs: users } = useUsers();
   const { docs: transactions } = useTransactions(0);
   const { docs: notifications } = useNotifications();
-  const { isEscalated, dueLabel, graceMs } = useLoanHelpers();
+  const { isEscalated, dueLabel } = useLoanHelpers();
   const [modal, setModal] = useState(null); // {kind:'return'|'escalate', item}
   const [busyId, setBusyId] = useState(null);
 
   const usersById = useMemo(() => new Map(users.map((u) => [u.uid, u])), [users]);
   const remindedIds = useMemo(() => new Set(notifications.map((n) => n.id)), [notifications]);
   const overdueLog = useMemo(() => transactions.filter((t) => t.type === TXN_OVERDUE), [transactions]);
+  const queuePg = usePagination(stats.overdueItems, 10);
+  const logPg = usePagination(overdueLog, 10);
 
   const run = async (id, fn, message) => {
     setBusyId(id);
@@ -44,83 +47,115 @@ export default function OverduePage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Overdue loans</h1>
-          <p className="sub">
-            {stats.overdue} overdue loan{stats.overdue === 1 ? "" : "s"} · {stats.escalated} past the {duration(graceMs)} grace period
-          </p>
-        </div>
-        <div className="actions">
-          <Link className="btn btn-outline" to="/incidents">
-            <IconAlert size={18} />
-            Security incidents
-          </Link>
-        </div>
-      </div>
+      <section>
+        <div className="eq-console">
+          <div className="eq-console-bar">
+            <div className="surv-health-row">
+              <span className="box-bay-code mono">OVERDUE QUEUE</span>
+              <span className={`pill ${stats.overdueItems.length > 0 ? "pill-overdue" : "pill-available"}`}>
+                {stats.overdueItems.length} overdue
+              </span>
+              <span className="box-micro mono">Remind, escalate, or mark returned</span>
+            </div>
+          </div>
 
-      <section className="mt-24">
-        <div className="card-header">
-          <div>
-            <div className="section-title">Loan deadline actions</div>
-            <div className="section-sub">FR-06 / FR-07 — remind the borrower, escalate, or mark the item returned</div>
-          </div>
-        </div>
-        {stats.overdueItems.length === 0 ? (
-          <div className="card-success inline">
-            <IconCheck size={18} /> Every borrowed item is still within its loan window.
-          </div>
-        ) : (
-          stats.overdueItems.map((e) => {
-            const escalated = isEscalated(e, now);
-            const user = usersById.get(e.borrowedBy);
-            const reminded = remindedIds.has(notificationId(e.borrowedBy, e.id, e.borrowedAt, NOTIF_OVERDUE));
-            const busy = busyId === e.id;
-            return (
-              <div key={e.id} className="card mb-16" style={{ borderColor: escalated ? "var(--error-red)" : undefined }}>
-                <div className="row-card" style={{ border: 0, padding: 0, marginBottom: 12 }}>
-                  <EquipmentThumb equipment={e} />
-                  <div className="grow">
-                    <div className="inline">
-                      <span className="title">{e.name}</span>
-                      <span className="pill pill-overdue">{dueLabel(e.dueAt, now)}</span>
-                      {escalated && <span className="pill pill-dark">Escalated</span>}
-                      {user?.flagged && <span className="pill pill-overdue">Borrower flagged</span>}
-                      {reminded && <span className="pill pill-due-soon">Reminded</span>}
-                    </div>
-                    <div className="meta">
-                      Box {e.boxNumber} · borrowed {formatDateTime(e.borrowedAt)} · due {formatDateTime(e.dueAt)}
-                    </div>
-                    <div className="meta">
-                      Held by{" "}
-                      {user ? (
-                        <Link to={`/borrowers/${user.uid}`}>{fullName(user)}</Link>
-                      ) : (
-                        <strong>{e.borrowedByName || "Unknown borrower"}</strong>
-                      )}
-                      {user?.email ? ` · ${user.email}` : ""}
-                      {user?.rfidCardUid ? ` · RFID ${user.rfidCardUid}` : ""}
-                    </div>
-                  </div>
-                </div>
-                <div className="inline">
-                  <button className="btn btn-outline btn-sm" disabled={busy || reminded} onClick={() => run(e.id, () => sendOverdueReminder(e), "Overdue reminder sent to the borrower's inbox.")}>
-                    {busy ? <Spinner sm /> : <IconBell size={16} />}
-                    {reminded ? "Reminder sent" : "Send reminder"}
-                  </button>
-                  <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => setModal({ kind: "escalate", item: e })}>
-                    <IconFlag size={16} />
-                    Escalate & flag
-                  </button>
-                  <button className="btn btn-amber btn-sm" disabled={busy} onClick={() => setModal({ kind: "return", item: e })}>
-                    <IconUndo size={16} />
-                    Mark returned
-                  </button>
-                </div>
+          {stats.overdueItems.length === 0 ? (
+            <div style={{ padding: 20 }}>
+              <div className="card-success inline">
+                <IconCheck size={18} /> Every borrowed item is still within its loan window.
               </div>
-            );
-          })
-        )}
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Held by</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {queuePg.pageItems.map((e) => {
+                    const escalated = isEscalated(e, now);
+                    const user = usersById.get(e.borrowedBy);
+                    const reminded = remindedIds.has(notificationId(e.borrowedBy, e.id, e.borrowedAt, NOTIF_OVERDUE));
+                    const busy = busyId === e.id;
+                    const boxLabel = `Box ${String(e.boxNumber || 0).padStart(2, "0")}`;
+                    return (
+                      <tr key={e.id} className={escalated ? "eq-row-overdue" : undefined}>
+                        <td>
+                          <div className="cell-main">
+                            <EquipmentThumb equipment={e} />
+                            <div>
+                              <div className="title">{e.name}</div>
+                              <div className="meta">
+                                {boxLabel} · Borrowed {formatDateTime(e.borrowedAt)}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="stack" style={{ gap: 2 }}>
+                            {user ? (
+                              <Link className="bold" to={`/borrowers/${user.uid}`} style={{ color: "var(--text-primary)" }}>
+                                {fullName(user)}
+                              </Link>
+                            ) : (
+                              <span className="bold">{e.borrowedByName || "Unknown borrower"}</span>
+                            )}
+                            {user?.email && <span className="meta">{user.email}</span>}
+                            {user?.rfidCardUid && <span className="meta mono">RFID {user.rfidCardUid}</span>}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="stack" style={{ gap: 4 }}>
+                            <span className="danger-text bold">{dueLabel(e.dueAt, now)}</span>
+                            <span className="meta">Due {formatDateTime(e.dueAt)}</span>
+                            {(escalated || user?.flagged || reminded) && (
+                              <div className="inline" style={{ gap: 6, marginTop: 2 }}>
+                                {escalated && <span className="pill pill-dark">Escalated</span>}
+                                {user?.flagged && <span className="pill pill-overdue">Flagged</span>}
+                                {reminded && <span className="pill pill-due-soon">Reminded</span>}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="actions">
+                            <button
+                              className="btn btn-outline btn-sm"
+                              disabled={busy || reminded}
+                              onClick={() => run(e.id, () => sendOverdueReminder(e), "Overdue reminder sent to the borrower's inbox.")}
+                            >
+                              {busy ? <Spinner sm /> : <IconBell size={15} />}
+                              {reminded ? "Sent" : "Remind"}
+                            </button>
+                            <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => setModal({ kind: "escalate", item: e })}>
+                              <IconFlag size={15} />
+                              Escalate
+                            </button>
+                            <button className="btn btn-amber btn-sm" disabled={busy} onClick={() => setModal({ kind: "return", item: e })}>
+                              <IconUndo size={15} />
+                              Mark returned
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <Pagination
+                page={queuePg.page}
+                totalItems={queuePg.totalItems}
+                pageSize={queuePg.pageSize}
+                onPageChange={queuePg.setPage}
+              />
+            </div>
+          )}
+        </div>
       </section>
 
       <section className="mt-24">
@@ -130,25 +165,45 @@ export default function OverduePage() {
             <div className="section-sub">Overdue events recorded against borrower accounts</div>
           </div>
         </div>
-        {overdueLog.length === 0 ? (
-          <div className="card-muted">No overdue escalations recorded.</div>
-        ) : (
-          overdueLog.map((t) => (
-            <div key={t.id} className="row-card">
-              <div className="icon-circle amber">
-                <IconFlag size={20} />
-              </div>
-              <div className="grow">
-                <div className="title">
-                  {t.userName || t.uid} · {t.equipmentName || t.equipmentId}
-                </div>
-                <div className="meta">
-                  Box {t.boxNumber} · {formatDateTime(t.timestamp)}
-                </div>
-              </div>
+        <div className="eq-console">
+          {overdueLog.length === 0 ? (
+            <div style={{ padding: 20 }} className="muted">
+              No overdue escalations recorded.
             </div>
-          ))
-        )}
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Borrower</th>
+                    <th>Equipment</th>
+                    <th>Box</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {logPg.pageItems.map((t) => (
+                    <tr key={t.id}>
+                      <td className="muted mono">{formatDateTime(t.timestamp)}</td>
+                      <td className="bold">{t.userName || t.uid}</td>
+                      <td>{t.equipmentName || t.equipmentId}</td>
+                      <td>
+                        <span className="box-bay-code mono">BOX {String(t.boxNumber || 0).padStart(2, "0")}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <Pagination
+                page={logPg.page}
+                totalItems={logPg.totalItems}
+                pageSize={logPg.pageSize}
+                onPageChange={logPg.setPage}
+                onPageSizeChange={logPg.setPageSize}
+              />
+            </div>
+          )}
+        </div>
       </section>
 
       {modal?.kind === "return" && (
@@ -162,7 +217,8 @@ export default function OverduePage() {
       {modal?.kind === "escalate" && (
         <ConfirmDialog
           title={`Escalate ${modal.item.name}?`}
-          message={`Flags ${modal.item.borrowedByName || "the borrower"}'s account, records an "overdue" event in the history and sends an overdue reminder if none was sent yet. The flag can be removed later from the borrower's profile.`}
+          meta={`BOX ${String(modal.item.boxNumber || 0).padStart(2, "0")} · ${modal.item.borrowedByName || "Unknown borrower"}`}
+          message="Flags the borrower's account, logs an overdue event, and sends a reminder."
           confirmLabel="Escalate & flag"
           danger
           busy={busyId === modal.item.id}

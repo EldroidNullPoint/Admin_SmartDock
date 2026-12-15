@@ -1,95 +1,119 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useDevices, useEquipment, useTransactions, useUsers } from "../hooks/useData";
-import { useIncidents } from "../hooks/useIncidents";
-import { ALERT_BADGE_WINDOW_HOURS } from "../config/policy";
-import { DEVICE_OFFLINE_AFTER_MINUTES, INCIDENT_STATUS } from "../config/operations";
-import { TXN_ALERT } from "../utils/loan";
+import { useCameraHealth, useDevices, useEquipment, useUsers } from "../hooks/useData";
+import { DEVICE_OFFLINE_AFTER_MINUTES, EQUIPMENT_STATUS, MAX_BOXES } from "../config/operations";
+import { isUiPreview } from "../preview/mockData";
+import { formatDateTime } from "../utils/loan";
 import BoxCard from "../components/equipment/BoxCard";
-import { EmptyState, ErrorCard, PageLoading } from "../components/ui";
-import { IconBox, IconShield } from "../components/ui/Icons";
-function greeting(now) {
-  const h = new Date(now).getHours();
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-}
+import { AnimatedNumber, EmptyState, ErrorCard, PageLoading } from "../components/ui";
+import { IconBox } from "../components/ui/Icons";
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const { docs: equipment, stats, now, loading, error } = useEquipment();
+  const { docs: equipment, stats, now, loading, error, fromCache, lastSyncedAt } = useEquipment();
   const { docs: users } = useUsers();
-  const { docs: transactions } = useTransactions(200);
-  const { incidents } = useIncidents();
   const { docs: devices } = useDevices();
+  const { health: cameraHealth } = useCameraHealth();
+  const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
 
-  const alertWindowStart = now - ALERT_BADGE_WINDOW_HOURS * 60 * 60 * 1000;
-  const alerts24h = useMemo(
-    () => transactions.filter((t) => t.type === TXN_ALERT && t.timestamp >= alertWindowStart).length,
-    [transactions, alertWindowStart],
-  );
-  const openIncidents = incidents.filter((incident) => {
-    const status = incident.review?.status || INCIDENT_STATUS.NEW;
-    return status === INCIDENT_STATUS.NEW || status === INCIDENT_STATUS.UNDER_REVIEW;
-  }).length;
+  useEffect(() => {
+    const updateOnline = () => setBrowserOnline(navigator.onLine);
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("offline", updateOnline);
+    return () => {
+      window.removeEventListener("online", updateOnline);
+      window.removeEventListener("offline", updateOnline);
+    };
+  }, []);
+
   const deviceWindow = DEVICE_OFFLINE_AFTER_MINUTES * 60 * 1000;
-  const onlineDevices = devices.filter((device) => device.lastSeenAt && now - device.lastSeenAt <= deviceWindow).length;
+  const deviceById = new Map(devices.map((d) => [d.id, d]));
+  const onlineDevices = devices.filter((device) => device.lastSeenAt && now - device.lastSeenAt <= deviceWindow);
+  const visibleBoxes = equipment.filter((e) => e.boxNumber >= 1 && e.boxNumber <= MAX_BOXES).slice(0, MAX_BOXES);
+  const workingBoxes = visibleBoxes.filter((box) => {
+    const dev = box.deviceId ? deviceById.get(box.deviceId) : devices.length === 1 ? devices[0] : null;
+    const devOnline = Boolean(dev && dev.lastSeenAt && now - dev.lastSeenAt <= deviceWindow && dev.rfidReaderOk !== false);
+    const boxOk = box.status !== EQUIPMENT_STATUS.MISSING && box.status !== EQUIPMENT_STATUS.INACTIVE;
+    return devOnline && boxOk;
+  }).length;
+  const firebaseStatus = isUiPreview
+    ? { label: "Preview", tone: " tone-amber", hint: "Mock data · Firebase not plugged in" }
+    : !browserOnline
+      ? { label: "Offline", tone: " tone-red", hint: "Browser offline" }
+      : error
+        ? { label: "Error", tone: " tone-red", hint: "Firestore unreachable" }
+        : fromCache
+          ? { label: "Syncing", tone: " tone-amber", hint: "Showing cached data" }
+          : {
+              label: "Live",
+              tone: " tone-green",
+              hint: lastSyncedAt ? `Synced ${formatDateTime(lastSyncedAt)}` : "Firestore connected",
+            };
 
   if (loading) return <PageLoading />;
   if (error) return <ErrorCard error={error} />;
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>{greeting(now)}, admin</h1>
-          <p className="sub">Live view of the SmartDock tower — updates the moment anything changes.</p>
-        </div>
-        <div className="actions">
-          <Link className="btn btn-outline" to="/incidents">
-            <IconShield size={18} />
-            Incidents
-          </Link>
-          <Link className="btn btn-primary" to="/equipment">
-            <IconBox size={18} />
-            Manage equipment
-          </Link>
-        </div>
-      </div>
-
-      <div className="stat-grid">
-        <div className="stat-tile tone-dark">
-          <span className="label">Boxes</span>
-          <span className="value">{stats.total}</span>
-          <span className="hint">in the tower</span>
-        </div>
+      <div className="stat-grid stat-grid--3x2">
         <div className="stat-tile tone-green">
           <span className="label">Available</span>
-          <span className="value">{stats.available}</span>
-          <span className="hint">{stats.total ? `${stats.available} of ${stats.total} available` : "no boxes yet"}</span>
-        </div>
-        <div className="stat-tile">
-          <span className="label">Borrowed</span>
-          <span className="value">{stats.borrowed}</span>
-          <span className="hint">{stats.dueSoon} due soon</span>
+          <span className="value">
+            <AnimatedNumber value={stats.available} />/<AnimatedNumber value={stats.total || MAX_BOXES} />
+          </span>
+          <span className="hint">{stats.borrowed} borrowed · {stats.dueSoon} due soon</span>
         </div>
         <div className={`stat-tile${stats.overdue ? " tone-red" : ""}`}>
           <span className="label">Overdue</span>
-          <span className="value">{stats.overdue}</span>
+          <span className="value"><AnimatedNumber value={stats.overdue} /></span>
           <span className="hint">{stats.escalated} past the grace period</span>
-        </div>
-        <div className={`stat-tile${openIncidents ? " tone-amber" : ""}`}>
-          <span className="label">Open incidents</span>
-          <span className="value">{openIncidents}</span>
-          <span className="hint">{alerts24h} alert{alerts24h === 1 ? "" : "s"} in the last {ALERT_BADGE_WINDOW_HOURS} h</span>
         </div>
         <div className="stat-tile">
           <span className="label">Borrowers</span>
-          <span className="value">{users.length}</span>
-          <span className="hint">{users.filter((u) => u.rfidCardUid).length} with an RFID card</span>
+          <span className="value"><AnimatedNumber value={users.length} /></span>
+          <span className="hint">
+            {users.filter((u) => u.rfidCardUid).length} with an RFID card
+            {users.filter((u) => u.accountStatus === "REGISTERED_PENDING_VERIFICATION").length > 0
+              ? ` · ${users.filter((u) => u.accountStatus === "REGISTERED_PENDING_VERIFICATION").length} pending`
+              : ""}
+          </span>
         </div>
-        <div className={`stat-tile${devices.length && onlineDevices === 0 ? " tone-red" : ""}`}>
+        <div className={`stat-tile${firebaseStatus.tone}`}>
+          <span className="label">Firebase</span>
+          <span className="value" style={{ fontSize: 28 }}>{firebaseStatus.label}</span>
+          <span className="hint">{firebaseStatus.hint}</span>
+        </div>
+        <div className={`stat-tile${devices.length && workingBoxes === 0 ? " tone-red" : workingBoxes < MAX_BOXES ? " tone-amber" : ""}`}>
           <span className="label">Devices online</span>
-          <span className="value">{devices.length ? `${onlineDevices}/${devices.length}` : "—"}</span>
-          <span className="hint">{devices.length ? "last heartbeat check" : "no heartbeat received"}</span>
+          <span className="value">
+            {devices.length ? (
+              <>
+                <AnimatedNumber value={workingBoxes} />/<AnimatedNumber value={MAX_BOXES} />
+              </>
+            ) : (
+              "—"
+            )}
+          </span>
+          <span className="hint">
+            {!devices.length
+              ? "no heartbeat received"
+              : `${onlineDevices.length}/${devices.length} tower online · ${workingBoxes} of ${MAX_BOXES} boxes OK`}
+          </span>
+        </div>
+        <div className={`stat-tile${!cameraHealth ? "" : cameraHealth.cameraConnected ? " tone-green" : " tone-red"}`}>
+          <span className="label">Camera</span>
+          <span className="value" style={{ fontSize: 28 }}>
+            {!cameraHealth ? "—" : cameraHealth.cameraConnected ? "Online" : "Offline"}
+          </span>
+          <span className="hint">
+            {!cameraHealth
+              ? "no camera heartbeat"
+              : cameraHealth.recording
+                ? `Recording ${cameraHealth.currentSegment || ""}`.trim()
+                : cameraHealth.cameraConnected
+                  ? "Connected · Idle"
+                  : "Camera disconnected"}
+          </span>
         </div>
       </div>
 
@@ -97,13 +121,12 @@ export default function DashboardPage() {
         <div className="card-header">
           <div>
             <div className="section-title">Box status</div>
-            <div className="section-sub">Every SmartDock box, ordered from the top of the tower</div>
           </div>
           <Link className="link-btn" to="/equipment">
             See all
           </Link>
         </div>
-        {equipment.length === 0 ? (
+        {visibleBoxes.length === 0 ? (
           <EmptyState
             icon={<IconBox size={24} />}
             title="No equipment has been registered"
@@ -115,8 +138,8 @@ export default function DashboardPage() {
             }
           />
         ) : (
-          <div className="box-grid">
-            {equipment.map((e) => (
+          <div className="box-grid box-grid--2x2">
+            {visibleBoxes.map((e) => (
               <BoxCard key={e.id} equipment={e} now={now} onClick={() => navigate("/equipment")} />
             ))}
           </div>

@@ -1,35 +1,49 @@
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { useAlertCount, useEquipment, useIncidentReviews, useTransactions } from "../../hooks/useData";
+import { useEquipment, useExtensionRequests, useNotifications, useTransactions, useUsers } from "../../hooks/useData";
 import { useMaintenance } from "../../hooks/useMaintenance";
 import { setMaintenanceMode } from "../../services/maintenanceService";
 import { MAINTENANCE_DEFAULT_MESSAGE } from "../../config/maintenance";
 import { useToast } from "../../context/ToastContext";
 import { SITE } from "../../config/site";
-import { ConfirmDialog } from "../ui";
+import NotificationsPage from "../../pages/NotificationsPage";
+import { ConfirmDialog, LiveClock, Modal } from "../ui";
 import {
   IconBell,
-  IconBox,
-  IconClock,
   IconDashboard,
-  IconHistory,
+  IconGrid,
   IconLogout,
+  IconLogs,
   IconMenu,
   IconPeople,
-  IconSettings,
   IconShield,
 } from "../ui/Icons";
 
 const NAV = [
   { to: "/", label: "Dashboard", icon: IconDashboard, end: true },
-  { to: "/equipment", label: "Equipment", icon: IconBox },
-  { to: "/borrowers", label: "Borrowers", icon: IconPeople },
-  { to: "/history", label: "History", icon: IconHistory },
-  { to: "/incidents", label: "Incidents", icon: IconShield },
-  { to: "/surveillance", label: "Surveillance", icon: IconClock },
-  { to: "/notifications", label: "Notifications", icon: IconBell },
-  { to: "/policy", label: "Borrowing policy", icon: IconSettings },
+  {
+    to: "/boxes",
+    label: "Box monitoring",
+    icon: IconGrid,
+    children: [
+      { to: "/surveillance", label: "Surveillance" },
+      { to: "/equipment", label: "Equipment" },
+    ],
+  },
+  {
+    to: "/borrowers",
+    label: "Borrowers",
+    icon: IconPeople,
+    badgeKey: "borrowers",
+    children: [
+      { to: "/registrations", label: "Registrations", badgeKey: "registrations" },
+      { to: "/extension-requests", label: "Extension requests", badgeKey: "extensions" },
+      { to: "/overdue", label: "Overdue loans", badgeKey: "overdue" },
+      { to: "/history", label: "History" },
+    ],
+  },
+  { to: "/logs", label: "Logs", icon: IconLogs },
 ];
 
 const TITLES = {
@@ -37,6 +51,7 @@ const TITLES = {
   "/equipment": "Equipment",
   "/boxes": "Box monitoring",
   "/borrowers": "Borrowers",
+  "/registrations": "Registrations",
   "/history": "Borrowing history",
   "/overdue": "Overdue loans",
   "/incidents": "Incidents",
@@ -45,28 +60,39 @@ const TITLES = {
   "/notifications": "Notifications",
   "/notification-settings": "Notification settings",
   "/extension-requests": "Extension requests",
-  "/policy": "Borrowing policy",
+  "/logs": "Logs",
 };
 
 export default function AppShell() {
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const toast = useToast();
   const maintenance = useMaintenance();
   const [maintenanceModal, setMaintenanceModal] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [maintenanceBusy, setMaintenanceBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("smartdock-sidebar-collapsed") === "true");
   const location = useLocation();
   const equipmentState = useEquipment();
-  const { now } = equipmentState;
   const transactionState = useTransactions(200);
-  const { docs: transactions } = transactionState;
-  const { docs: incidentReviews } = useIncidentReviews();
-  const archivedIncidentKeys = useMemo(
-    () => new Set(incidentReviews.filter((review) => review.archived).map((review) => review.id)),
-    [incidentReviews],
+  const { docs: extensionRequests } = useExtensionRequests();
+  const { docs: notifications } = useNotifications();
+  const { docs: users } = useUsers();
+  const unreadNotifs = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
+  const pendingRegistrations = useMemo(
+    () => users.filter((u) => u.accountStatus === "REGISTERED_PENDING_VERIFICATION").length,
+    [users],
   );
-  const alertCount = useAlertCount(transactions, now, archivedIncidentKeys);
+  const pendingExtensions = useMemo(
+    () => extensionRequests.filter((r) => (r.decision || r.status || "").toUpperCase() === "PENDING").length,
+    [extensionRequests],
+  );
+  const badges = {
+    borrowers: pendingRegistrations + pendingExtensions + equipmentState.stats.overdue,
+    registrations: pendingRegistrations,
+    extensions: pendingExtensions,
+    overdue: equipmentState.stats.overdue,
+  };
   const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
 
   useEffect(() => {
@@ -87,7 +113,6 @@ export default function AppShell() {
 
   const base = "/" + (location.pathname.split("/")[1] || "");
   const title = TITLES[base] || SITE.name;
-  const email = user?.email || "";
 
   const toggleSidebar = () => {
     setCollapsed((value) => {
@@ -130,20 +155,56 @@ export default function AppShell() {
           </button>
         </div>
         <nav>
-          {NAV.map(({ to, label, icon, end }) => {
+          {NAV.map(({ to, label, icon, end, badgeKey, children }) => {
             const Icon = icon;
+            const badgeCount = badgeKey ? badges[badgeKey] : 0;
+            if (children) {
+              return (
+                <div key={to} className="nav-tree">
+                  <div className="nav-parent-row">
+                    <NavLink
+                      to={to}
+                      end={end}
+                      className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
+                      onClick={() => setOpen(false)}
+                      title={collapsed ? label : undefined}
+                    >
+                      <Icon />
+                      <span className="nav-label">{label}</span>
+                    </NavLink>
+                  </div>
+                  <div className="nav-sublist">
+                    {children.map((sub) => {
+                      const subBadge = sub.badgeKey ? badges[sub.badgeKey] : 0;
+                      return (
+                        <NavLink
+                          key={sub.to}
+                          to={sub.to}
+                          className={({ isActive }) => `nav-sublink${isActive ? " active" : ""}`}
+                          onClick={() => setOpen(false)}
+                        >
+                          <span className="nav-label">{sub.label}</span>
+                          {subBadge > 0 && <span className="badge">{subBadge}</span>}
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
             return (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
-              onClick={() => setOpen(false)}
-            >
-              <Icon />
-              <span className="nav-label">{label}</span>
-              {to === "/incidents" && alertCount > 0 && <span className="badge">{alertCount}</span>}
-            </NavLink>
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
+                onClick={() => setOpen(false)}
+                title={collapsed ? label : undefined}
+              >
+                <Icon />
+                <span className="nav-label">{label}</span>
+                {badgeCount > 0 && <span className="badge">{badgeCount}</span>}
+              </NavLink>
             );
           })}
         </nav>
@@ -162,23 +223,38 @@ export default function AppShell() {
       </aside>
 
       <div className="main">
-        <header className="topbar">
-          <button className="btn btn-ghost btn-icon hamburger" onClick={() => setOpen(true)} aria-label="Open menu">
-            <IconMenu />
-          </button>
-          <div className="page-title">{title}</div>
-          <div className="spacer" />
-          <button
-            className={`btn btn-sm ${maintenance.enabled ? "btn-danger" : "btn-outline"}`}
-            onClick={() => setMaintenanceModal(true)}
-            title={maintenance.enabled ? "Maintenance mode is ON" : "Enable maintenance mode"}
-          >
-            <IconShield size={18} />
-            {maintenance.enabled ? "Maintenance ON" : "Maintenance"}
-          </button>
-          <div className="who">
-            <div className="avatar">{email[0]?.toUpperCase() || "A"}</div>
-            <span>{email}</span>
+        <header className={`topbar${notifOpen ? " notif-spotlight" : ""}`}>
+          <div className="topbar-island topbar-title-island">
+            <button className="btn btn-ghost btn-icon hamburger" onClick={() => setOpen(true)} aria-label="Open menu">
+              <IconMenu />
+            </button>
+            <div className="page-title">{title}</div>
+          </div>
+          <div className="topbar-island topbar-main-island">
+            <LiveClock className="topbar-clock" />
+            <div className="spacer" />
+            <div className="topbar-actions">
+              <button
+                type="button"
+                className={`topbar-key topbar-notif-btn${notifOpen ? " is-active" : ""}`}
+                onClick={() => setNotifOpen((v) => !v)}
+                aria-label="Notifications"
+                title="Notifications"
+              >
+                <IconBell size={16} />
+                {unreadNotifs > 0 && <span className="topbar-notif-badge">{unreadNotifs}</span>}
+              </button>
+              <button
+                type="button"
+                className={`topbar-key topbar-maint-btn${maintenance.enabled ? " is-on" : ""}`}
+                onClick={() => setMaintenanceModal(true)}
+                title={maintenance.enabled ? "Maintenance mode is ON" : "Enable maintenance mode"}
+              >
+                <IconShield size={15} />
+                <span>{maintenance.enabled ? "Maint. ON" : "Maintenance"}</span>
+                <span className="topbar-maint-led" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </header>
         {maintenance.enabled && (
@@ -213,6 +289,16 @@ export default function AppShell() {
           <Outlet />
         </main>
       </div>
+      {notifOpen && (
+        <Modal
+          width={860}
+          title="Notifications"
+          subtitle={`${unreadNotifs} unread · ${notifications.length} total`}
+          onClose={() => setNotifOpen(false)}
+        >
+          <NotificationsPage />
+        </Modal>
+      )}
       {maintenanceModal && (
         <ConfirmDialog
           title={maintenance.enabled ? "Disable maintenance mode?" : "Enable maintenance mode?"}

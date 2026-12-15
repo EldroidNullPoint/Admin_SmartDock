@@ -10,6 +10,7 @@ export function friendlyError(err) {
   if (code === "NOT_BORROWED") return "This box is not currently borrowed.";
   if (code === "NOT_FOUND") return "That document no longer exists.";
   if (code === "ALREADY_EXISTS") return "A box with that id already exists.";
+  if (code === "INVALID_BOX_NUMBER") return "Choose a valid box number within the tower limit.";
   if (code === "IS_BORROWED") return "Return the item before deleting its box.";
   if (code === "INVALID_EQUIPMENT_STATUS") return "Choose a valid equipment status.";
   if (code === "RFID_IN_USE") return "That RFID UID is already active on another borrower.";

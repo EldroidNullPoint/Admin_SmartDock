@@ -12,10 +12,9 @@ import OverduePage from "./pages/OverduePage";
 import IncidentsPage from "./pages/IncidentsPage";
 import SecurityStatsPage from "./pages/SecurityStatsPage";
 import SurveillancePage from "./pages/SurveillancePage";
+import LogsPage from "./pages/LogsPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import NotificationSettingsPage from "./pages/NotificationSettingsPage";
-import ExtensionRequestsPage from "./pages/ExtensionRequestsPage";
-import BorrowingPolicyPage from "./pages/BorrowingPolicyPage";
 import NotFoundPage from "./pages/NotFoundPage";
 
 export default function App() {
@@ -30,15 +29,16 @@ export default function App() {
           <Route path="boxes" element={<BoxesPage />} />
           <Route path="borrowers" element={<BorrowersPage />} />
           <Route path="borrowers/:uid" element={<BorrowersPage />} />
+          <Route path="registrations" element={<BorrowersPage initialTab="registrations" />} />
           <Route path="history" element={<HistoryPage />} />
-          <Route path="overdue" element={<OverduePage />} />
+          <Route path="overdue" element={<BorrowersPage initialTab="overdue" />} />
           <Route path="incidents" element={<IncidentsPage />} />
           <Route path="security-stats" element={<SecurityStatsPage />} />
           <Route path="surveillance" element={<SurveillancePage />} />
+          <Route path="logs" element={<LogsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="notification-settings" element={<NotificationSettingsPage />} />
-          <Route path="extension-requests" element={<ExtensionRequestsPage />} />
-          <Route path="policy" element={<BorrowingPolicyPage />} />
+          <Route path="extension-requests" element={<BorrowersPage initialTab="extensions" />} />
           <Route path="alerts" element={<Navigate to="/overdue" replace />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

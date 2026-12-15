@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useAdminActions, useEquipment, useTransactions } from "../hooks/useData";
+import { useEquipment, useTransactions } from "../hooks/useData";
+import { usePagination } from "../hooks/usePagination";
 import { formatDateTime } from "../utils/loan";
 import { downloadText, toCsv } from "../utils/csv";
-import { EmptyState, ErrorCard, PageLoading, TypePill } from "../components/ui";
-import { IconAlert, IconDownload, IconHistory, IconSearch } from "../components/ui/Icons";
+import { EmptyState, ErrorCard, PageLoading, Pagination, TypePill } from "../components/ui";
+import { IconDownload, IconHistory, IconSearch } from "../components/ui/Icons";
 
 const TYPES = [
   ["all", "All events"],
@@ -16,9 +17,7 @@ const TYPES = [
 
 export default function HistoryPage() {
   const [limit, setLimit] = useState(500);
-  const [auditLimit, setAuditLimit] = useState(200);
   const { docs: transactions, loading, error } = useTransactions(limit);
-  const { docs: adminActions, error: adminActionsError } = useAdminActions(auditLimit);
   const { docs: equipment } = useEquipment();
   const [type, setType] = useState("all");
   const [status, setStatus] = useState("all");
@@ -73,124 +72,131 @@ export default function HistoryPage() {
     downloadText(`smartdock-history-${stamp}.csv`, csv);
   };
 
+  const { page, setPage, pageSize, setPageSize, totalItems, pageItems } = usePagination(rows, 15);
+
   if (loading) return <PageLoading />;
   if (error) return <ErrorCard error={error} />;
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Borrowing history</h1>
-          <p className="sub">Every borrow, return, overdue and alert event · newest first · {rows.length} of {transactions.length} shown</p>
-        </div>
-        <div className="actions">
-          <Link className="btn btn-outline" to="/overdue">
-            <IconAlert size={18} />
-            Overdue loans
-          </Link>
-          <button className="btn btn-primary" onClick={exportCsv} disabled={rows.length === 0}>
-            <IconDownload size={18} />
+      <div className="eq-console">
+        <div className="eq-console-bar">
+          <div className="input-wrap search">
+            <input className="input" placeholder="Search borrower, item or note…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <span className="eye" style={{ pointerEvents: "none" }}>
+              <IconSearch />
+            </span>
+          </div>
+          <select className="select" style={{ minWidth: 140 }} value={type} onChange={(e) => setType(e.target.value)}>
+            {TYPES.map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+          </select>
+          <select className="select" style={{ minWidth: 140 }} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="all">All statuses</option>
+            {statuses.map((value) => (
+              <option key={value} value={value}>{value}</option>
+            ))}
+          </select>
+          <select className="select" style={{ minWidth: 150 }} value={borrower} onChange={(e) => setBorrower(e.target.value)}>
+            <option value="all">All borrowers</option>
+            {borrowers.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <select className="select" style={{ minWidth: 130 }} value={box} onChange={(e) => setBox(e.target.value)}>
+            <option value="all">All boxes</option>
+            {boxes.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {(type !== "all" || status !== "all" || box !== "all" || borrower !== "all" || search) && (
+            <button
+              className="link-btn"
+              onClick={() => {
+                setType("all");
+                setStatus("all");
+                setBox("all");
+                setBorrower("all");
+                setSearch("");
+              }}
+            >
+              Clear
+            </button>
+          )}
+          <button className="btn btn-primary btn-sm" onClick={exportCsv} disabled={rows.length === 0}>
+            <IconDownload size={16} />
             Export CSV
           </button>
         </div>
-      </div>
 
-      <div className="toolbar">
-        <div className="input-wrap search">
-          <input className="input" placeholder="Search borrower, item or note…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <span className="eye" style={{ pointerEvents: "none" }}>
-            <IconSearch />
-          </span>
-        </div>
-        <select className="select" value={type} onChange={(e) => setType(e.target.value)}>
-          {TYPES.map(([k, l]) => (
-            <option key={k} value={k}>
-              {l}
-            </option>
-          ))}
-        </select>
-        <select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="all">All statuses</option>
-          {statuses.map((value) => (
-            <option key={value} value={value}>{value}</option>
-          ))}
-        </select>
-        <select className="select" value={borrower} onChange={(e) => setBorrower(e.target.value)}>
-          <option value="all">All borrowers</option>
-          {borrowers.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <select className="select" value={box} onChange={(e) => setBox(e.target.value)}>
-          <option value="all">All boxes</option>
-          {boxes.map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
-        {(type !== "all" || status !== "all" || box !== "all" || borrower !== "all" || search) && (
-          <button
-            className="link-btn"
-            onClick={() => {
-              setType("all");
-              setStatus("all");
-              setBox("all");
-              setBorrower("all");
-              setSearch("");
-            }}
-          >
-            Clear filters
-          </button>
+        {rows.length === 0 ? (
+          <div style={{ padding: 24 }}>
+            <EmptyState icon={<IconHistory size={24} />} title={transactions.length === 0 ? "No events logged yet" : "No events match these filters"} hint={transactions.length === 0 ? "Borrow and return events from the app and the tower will appear here in real time." : "Try clearing or changing the filters."} />
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Event</th>
+                  <th>Status</th>
+                  <th>Source</th>
+                  <th>Borrower</th>
+                  <th>Equipment</th>
+                  <th>Box</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageItems.map((t) => {
+                  const isAlert = t.type === "alert" || t.status === "OPEN";
+                  return (
+                    <tr key={t.id} className={isAlert ? "eq-row-overdue" : undefined}>
+                      <td className="muted mono" style={{ whiteSpace: "nowrap" }}>{formatDateTime(t.timestamp)}</td>
+                      <td>
+                        <TypePill type={t.type} />
+                      </td>
+                      <td>
+                        <span className={`box-telemetry-tag mono${t.status === "OPEN" ? " is-stale" : t.status === "COMPLETED" ? " is-fresh" : ""}`}>
+                          {t.status || "—"}
+                        </span>
+                      </td>
+                      <td className="muted mono">{t.source || "—"}</td>
+                      <td>
+                        {t.uid ? (
+                          <Link className="bold" to={`/borrowers/${t.uid}`} style={{ color: "var(--text-primary)" }}>
+                            {t.userName || t.uid}
+                          </Link>
+                        ) : (
+                          <span className="muted">{t.type === "alert" ? "No active session" : "—"}</span>
+                        )}
+                      </td>
+                      <td className="bold">{t.equipmentName || t.equipmentId}</td>
+                      <td>
+                        {t.boxNumber ? (
+                          <span className="box-bay-code mono">BOX {String(t.boxNumber).padStart(2, "0")}</span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td className="muted">{t.note || "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <Pagination page={page} totalItems={totalItems} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
+          </div>
         )}
       </div>
-
-      {rows.length === 0 ? (
-        <EmptyState icon={<IconHistory size={24} />} title={transactions.length === 0 ? "No events logged yet" : "No events match these filters"} hint={transactions.length === 0 ? "Borrow and return events from the app and the tower will appear here in real time." : "Try clearing or changing the filters."} />
-      ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Event</th>
-                <th>Status</th>
-                <th>Source</th>
-                <th>Borrower</th>
-                <th>Equipment</th>
-                <th>Box</th>
-                <th>Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((t) => (
-                <tr key={t.id}>
-                  <td className="muted" style={{ whiteSpace: "nowrap" }}>{formatDateTime(t.timestamp)}</td>
-                  <td>
-                    <TypePill type={t.type} />
-                  </td>
-                  <td className="muted">{t.status || "—"}</td>
-                  <td className="muted">{t.source || "—"}</td>
-                  <td>
-                    {t.uid ? (
-                      <Link to={`/borrowers/${t.uid}`} style={{ color: "var(--text-primary)" }}>
-                        {t.userName || t.uid}
-                      </Link>
-                    ) : (
-                      <span className="muted">{t.type === "alert" ? "No active session" : "—"}</span>
-                    )}
-                  </td>
-                  <td className="bold">{t.equipmentName || t.equipmentId}</td>
-                  <td>{t.boxNumber || "—"}</td>
-                  <td className="muted">{t.note || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
 
       {transactions.length >= limit && (
         <div className="mt-16" style={{ textAlign: "center" }}>
@@ -199,62 +205,6 @@ export default function HistoryPage() {
           </button>
         </div>
       )}
-
-      <section className="mt-24">
-        <div className="card-header">
-          <div>
-            <div className="section-title">Administrator action audit</div>
-            <div className="section-sub">Immutable records of sensitive corrections and overrides</div>
-          </div>
-        </div>
-        {adminActionsError ? (
-          <div className="card-error">Could not load admin audit records. Check the published Firestore adminActions rules.</div>
-        ) : adminActions.length === 0 ? (
-          <div className="card-muted">No administrator overrides have been recorded.</div>
-        ) : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Action</th>
-                  <th>Administrator</th>
-                  <th>Target</th>
-                  <th>Reason</th>
-                  <th>Change</th>
-                </tr>
-              </thead>
-              <tbody>
-                {adminActions.map((action) => (
-                  <tr key={action.id}>
-                    <td className="muted" style={{ whiteSpace: "nowrap" }}>{formatDateTime(action.timestamp)}</td>
-                    <td className="bold">{action.action.replaceAll("_", " ")}</td>
-                    <td>{action.actorEmail || action.actorUid}</td>
-                    <td>{action.targetType} · {action.targetId}</td>
-                    <td>{action.reason}</td>
-                    <td className="muted">
-                      {auditState(action.previousState)} → {auditState(action.resultingState)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {adminActions.length >= auditLimit && (
-          <div className="mt-16" style={{ textAlign: "center" }}>
-            <button className="btn btn-outline" onClick={() => setAuditLimit((value) => value + 200)}>
-              Load 200 more audit records
-            </button>
-          </div>
-        )}
-      </section>
     </>
   );
-}
-
-function auditState(state = {}) {
-  const fields = ["accountStatus", "rfidStatus", "rfidCardUid", "status", "flagged", "borrowingEnabled"];
-  const entries = fields.filter((field) => state[field] !== undefined).map((field) => `${field}: ${state[field] || "none"}`);
-  return entries.join(" · ") || "Recorded";
 }

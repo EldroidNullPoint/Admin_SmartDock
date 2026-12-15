@@ -1,11 +1,15 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useEquipment, useTransactions, useUsers } from "../hooks/useData";
+import { usePagination } from "../hooks/usePagination";
 import { formatDate, fullName, initials } from "../utils/loan";
 import { useLoanHelpers } from "../hooks/policyContext";
 import BorrowerDrawer from "../components/borrowers/BorrowerDrawer";
-import { EmptyState, ErrorCard, PageLoading } from "../components/ui";
-import { IconClock, IconPeople, IconSearch } from "../components/ui/Icons";
+import ExtensionRequestsPage from "./ExtensionRequestsPage";
+import OverduePage from "./OverduePage";
+import RegistrationsPage from "./RegistrationsPage";
+import { EmptyState, ErrorCard, PageLoading, Pagination } from "../components/ui";
+import { IconPeople, IconSearch } from "../components/ui/Icons";
 
 const FILTERS = [
   ["all", "All"],
@@ -17,7 +21,7 @@ const FILTERS = [
   ["suspended", "Suspended"],
 ];
 
-export default function BorrowersPage() {
+export default function BorrowersPage({ initialTab = "borrowers" }) {
   const { uid } = useParams();
   const navigate = useNavigate();
   const { docs: users, loading, error } = useUsers();
@@ -62,6 +66,7 @@ export default function BorrowersPage() {
       }
     });
   }, [users, holdingByUid, search, filter]);
+  const { page, setPage, pageSize, setPageSize, totalItems, pageItems } = usePagination(rows, 10);
 
   const selected = uid ? users.find((u) => u.uid === uid) : null;
 
@@ -70,95 +75,114 @@ export default function BorrowersPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Borrowers</h1>
-          <p className="sub">
-            {users.length} accounts · {users.filter((u) => u.accountStatus === "REGISTERED_PENDING_VERIFICATION").length} pending review · {users.filter((u) => u.rfidCardUid && u.rfidStatus === "ACTIVE").length} active RFID cards
-          </p>
-        </div>
-        <div className="actions">
-          <Link className="btn btn-outline" to="/extension-requests">
-            <IconClock size={18} />
-            Extension requests
-          </Link>
-        </div>
-      </div>
-
-      <div className="toolbar">
-        <div className="input-wrap search">
-          <input className="input" placeholder="Search name, e-mail or RFID UID…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <span className="eye" style={{ pointerEvents: "none" }}>
-            <IconSearch />
-          </span>
-        </div>
-        <div className="chip-row">
-          {FILTERS.map(([k, label]) => (
-            <button key={k} className={`chip${filter === k ? " active" : ""}`} onClick={() => setFilter(k)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {rows.length === 0 ? (
-        <EmptyState icon={<IconPeople size={24} />} title={users.length === 0 ? "No borrowers yet" : "No borrowers match"} hint={users.length === 0 ? "Accounts appear here as soon as someone signs up in the SmartDock app." : "Try a different search or filter."} />
+      {initialTab === "registrations" ? (
+        <RegistrationsPage />
+      ) : initialTab === "extensions" ? (
+        <ExtensionRequestsPage />
+      ) : initialTab === "overdue" ? (
+        <OverduePage />
       ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Borrower</th>
-                <th>RFID card</th>
-                <th>Holding</th>
-                <th>Account</th>
-                <th>Sign-in</th>
-                <th>Joined</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((u) => {
-                const h = holdingByUid.get(u.uid) || { count: 0, overdue: 0 };
-                return (
-                  <tr key={u.uid} className="clickable" onClick={() => navigate(`/borrowers/${u.uid}`)}>
-                    <td>
-                      <div className="cell-main">
-                        <div className="avatar">{initials(u)}</div>
-                        <div>
-                          <div className="title">{fullName(u)}</div>
-                          <div className="meta">{u.email}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>{u.rfidCardUid ? <span className="mono">{u.rfidCardUid}</span> : <span className="pill pill-due-soon">No card</span>}</td>
-                    <td>
-                      {h.count === 0 ? (
-                        <span className="muted">—</span>
-                      ) : (
-                        <span>
-                          {h.count} item{h.count > 1 ? "s" : ""}
-                          {h.overdue > 0 && <span className="danger-text bold"> · {h.overdue} overdue</span>}
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`pill ${u.accountStatus === "REGISTERED_PENDING_VERIFICATION" ? "pill-due-soon" : u.accountStatus === "REJECTED" || u.accountStatus === "SUSPENDED" ? "pill-overdue" : "pill-available"}`}>
-                        {u.accountStatus.replaceAll("_", " ")}
-                      </span>
-                      {u.flagged && <span className="pill pill-overdue" style={{ marginLeft: 6 }}>Flagged</span>}
-                    </td>
-                    <td className="muted">{u.provider === "google.com" ? "Google" : "E-mail"}</td>
-                    <td className="muted">{formatDate(u.createdAt)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <>
+          <div className="eq-console">
+        <div className="eq-console-bar">
+          <div className="input-wrap search">
+            <input className="input" placeholder="Search name, e-mail or RFID UID…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <span className="eye" style={{ pointerEvents: "none" }}>
+              <IconSearch />
+            </span>
+          </div>
+          <select className="select" aria-label="Filter borrowers" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            {FILTERS.map(([k, label]) => (
+              <option key={k} value={k}>
+                {k === "all" ? "All borrowers" : label}
+              </option>
+            ))}
+          </select>
         </div>
-      )}
+
+        {rows.length === 0 ? (
+          <div style={{ padding: 24 }}>
+            <EmptyState icon={<IconPeople size={24} />} title={users.length === 0 ? "No borrowers yet" : "No borrowers match"} hint={users.length === 0 ? "Accounts appear here as soon as someone signs up in the SmartDock app." : "Try a different search or filter."} />
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Borrower</th>
+                  <th>RFID card</th>
+                  <th>Holding</th>
+                  <th>Account</th>
+                  <th>Sign-in</th>
+                  <th>Joined</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageItems.map((u) => {
+                  const h = holdingByUid.get(u.uid) || { count: 0, overdue: 0 };
+                  const isAlert = h.overdue > 0 || u.flagged || u.accountStatus === "SUSPENDED" || u.accountStatus === "REJECTED";
+                  const statusLabel =
+                    u.accountStatus === "REGISTERED_PENDING_VERIFICATION"
+                      ? "PENDING REVIEW"
+                      : u.accountStatus.replaceAll("_", " ");
+                  return (
+                    <tr
+                      key={u.uid}
+                      className={`clickable${isAlert ? " eq-row-overdue" : ""}`}
+                      onClick={() => navigate(`/borrowers/${u.uid}`)}
+                    >
+                      <td>
+                        <div className="cell-main">
+                          <div className="avatar">{initials(u)}</div>
+                          <div>
+                            <div className="title">{fullName(u)}</div>
+                            <div className="meta">{u.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        {u.rfidCardUid ? (
+                          <span className="box-bay-tag mono">{u.rfidCardUid}</span>
+                        ) : (
+                          <span className="pill pill-due-soon">No card</span>
+                        )}
+                      </td>
+                      <td>
+                        {h.count === 0 ? (
+                          <span className="muted">—</span>
+                        ) : (
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span>
+                              {h.count} item{h.count > 1 ? "s" : ""}
+                            </span>
+                            {h.overdue > 0 && (
+                              <span className="box-due-badge is-overdue mono">{h.overdue} overdue</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`pill ${u.accountStatus === "REGISTERED_PENDING_VERIFICATION" ? "pill-due-soon" : u.accountStatus === "REJECTED" || u.accountStatus === "SUSPENDED" ? "pill-overdue" : "pill-available"}`}>
+                          {statusLabel}
+                        </span>
+                        {u.flagged && <span className="pill pill-overdue" style={{ marginLeft: 6 }}>Flagged</span>}
+                      </td>
+                      <td className="muted">{u.provider === "google.com" ? "Google" : "E-mail"}</td>
+                      <td className="muted">{formatDate(u.createdAt)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <Pagination page={page} totalItems={totalItems} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
+          </div>
+        )}
+      </div>
 
       {selected && <BorrowerDrawer user={selected} equipment={equipment} transactions={transactions} now={now} onClose={() => navigate("/borrowers")} />}
       {uid && !selected && !loading && <EmptyState title="Borrower not found" hint="That account may have been removed." />}
+        </>
+      )}
     </>
   );
 }

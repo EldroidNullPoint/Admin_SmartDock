@@ -40,11 +40,16 @@ export async function setBorrowerStatus(uid, nextStatus, reason) {
       accountStatusReason: normalizedReason,
       accountStatusUpdatedAt: Date.now(),
     };
-    // Reinstate after a wrong-box auto-block with a clean warning count.
-    if (user.blockedReason === "WRONG_BOX_WARNINGS" && nextStatus !== "SUSPENDED") {
+    // Reinstate: clear every automatic restriction and flag so both the app
+    // and the tower treat the account as clean again. Only an administrator
+    // can remove these restrictions.
+    if (nextStatus !== "SUSPENDED") {
       updates.wrongBoxWarnings = 0;
       updates.blockedReason = "";
       updates.blockedAt = 0;
+      updates.flagged = false;
+      updates.flagReason = "";
+      updates.flaggedAt = 0;
     }
     tx.update(ref, updates);
     tx.set(auditRef(), auditRecord("account_status", "user", uid, normalizedReason,
@@ -75,9 +80,12 @@ export async function assignRfid(uid, rawUid, reason = "") {
 
     const profile = profileSnapshot.data();
     const accountStatus = profile.accountStatus || "ACTIVE";
-    if (!["APPROVED_NO_RFID", "RFID_ASSIGNED", "ACTIVE", "RFID_DISABLED", "RFID_LOST"].includes(accountStatus)) {
+    if (!["APPROVED_NO_RFID", "RFID_ASSIGNED", "ACTIVE", "RFID_DISABLED", "RFID_LOST", "SUSPENDED", "OVERDUE_RESTRICTED"].includes(accountStatus)) {
       throw new Error("ACCOUNT_NOT_APPROVED");
     }
+    // A replacement card must never bypass an existing account restriction.
+    const restrictedStatuses = ["SUSPENDED", "OVERDUE_RESTRICTED"];
+    const nextAccountStatus = restrictedStatuses.includes(accountStatus) ? accountStatus : "ACTIVE";
     const existingCard = nextCardSnapshot.exists() ? nextCardSnapshot.data() : null;
     if (existingCard?.status === "ACTIVE" && existingCard.borrowerUid !== uid) {
       throw new Error("RFID_IN_USE");
@@ -103,7 +111,7 @@ export async function assignRfid(uid, rawUid, reason = "") {
     tx.update(profileRef, {
       rfidCardUid: cardUid,
       rfidStatus: "ACTIVE",
-      accountStatus: "ACTIVE",
+      accountStatus: nextAccountStatus,
       rfidAssignedAt: now,
     });
     tx.set(auditRef(), auditRecord(previousUid && previousUid !== cardUid ? "rfid_replaced" : "rfid_assigned",
@@ -137,13 +145,18 @@ export async function disableRfid(uid, reason, status = "DISABLED") {
         reason: normalizedReason,
       }, { merge: true });
     }
-    tx.update(profileRef, {
+    const profileUpdates = {
       rfidStatus: status,
       rfidStatusReason: normalizedReason,
       rfidStatusUpdatedAt: now,
       rfidCardUid: "",
-      accountStatus: status === "LOST" ? "RFID_LOST" : "RFID_DISABLED",
-    });
+    };
+    // Never overwrite an existing account block/restriction when a card is
+    // reported lost or disabled.
+    if (!["SUSPENDED", "OVERDUE_RESTRICTED"].includes(profile.accountStatus)) {
+      profileUpdates.accountStatus = status === "LOST" ? "RFID_LOST" : "RFID_DISABLED";
+    }
+    tx.update(profileRef, profileUpdates);
     tx.set(auditRef(), auditRecord(status === "LOST" ? "rfid_lost" : "rfid_disabled", "user", uid,
       normalizedReason,
       { rfidCardUid: cardUid, rfidStatus: profile.rfidStatus || "ACTIVE" },

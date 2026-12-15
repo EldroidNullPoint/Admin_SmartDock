@@ -13,6 +13,7 @@ import IncidentsPage from "./pages/IncidentsPage";
 import SecurityStatsPage from "./pages/SecurityStatsPage";
 import SurveillancePage from "./pages/SurveillancePage";
 import LogsPage from "./pages/LogsPage";
+import ReportsPage from "./pages/ReportsPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import NotificationSettingsPage from "./pages/NotificationSettingsPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="security-stats" element={<SecurityStatsPage />} />
           <Route path="surveillance" element={<SurveillancePage />} />
           <Route path="logs" element={<LogsPage />} />
+          <Route path="reports" element={<ReportsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="notification-settings" element={<NotificationSettingsPage />} />
           <Route path="extension-requests" element={<BorrowersPage initialTab="extensions" />} />

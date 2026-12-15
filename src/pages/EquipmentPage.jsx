@@ -27,7 +27,7 @@ export default function EquipmentPage() {
       if (q && !`${e.name} ${e.category} ${e.borrowedByName} box ${e.boxNumber} ${e.id}`.toLowerCase().includes(q)) return false;
       switch (status) {
         case EQUIPMENT_STATUS.AVAILABLE:
-          return e.status === EQUIPMENT_STATUS.AVAILABLE;
+          return e.status === EQUIPMENT_STATUS.AVAILABLE && e.occupied !== false;
         case EQUIPMENT_STATUS.BORROWED:
           return e.status === EQUIPMENT_STATUS.BORROWED;
         case "due_soon":

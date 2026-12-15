@@ -6,6 +6,11 @@ export const MAX_BOXES = 4;
 export const DEVICE_OFFLINE_AFTER_MINUTES = 10;
 export const SENSOR_STALE_AFTER_MINUTES = 15;
 
+// Live MJPEG stream from the local Snek service. Override in .env when the
+// monitoring laptop is reached through a LAN address or HTTPS tunnel.
+export const SURVEILLANCE_LIVE_URL =
+  import.meta.env.VITE_SURVEILLANCE_LIVE_URL || "http://127.0.0.1:5000/video";
+
 export const EQUIPMENT_STATUS = Object.freeze({
   AVAILABLE: "available",
   BORROWED: "borrowed",
@@ -71,4 +76,8 @@ export const CAMERA_EVENT_TYPES = Object.freeze({
   UNAUTHORIZED_CHANGE: "UNAUTHORIZED_CHANGE",
   RFID_DENIED: "RFID_DENIED",
   WRONG_BOX_RETURN: "WRONG_BOX_RETURN",
+  MULTIPLE_ITEMS_REMOVED: "MULTIPLE_ITEMS_REMOVED",
+  MULTIPLE_ITEMS_RETURNED: "MULTIPLE_ITEMS_RETURNED",
+  WRONG_COMPARTMENT_RETURN: "WRONG_COMPARTMENT_RETURN",
+  RFID_REPEATED_TAP: "RFID_REPEATED_TAP",
 });

@@ -9,6 +9,11 @@ export const CAMERA_EVENT_LABELS = {
   [CAMERA_EVENT_TYPES.UNAUTHORIZED_CHANGE]: "Unauthorized box change",
   [CAMERA_EVENT_TYPES.RFID_DENIED]: "RFID access denied",
   [CAMERA_EVENT_TYPES.WRONG_BOX_RETURN]: "Item returned to wrong box",
+  [CAMERA_EVENT_TYPES.MULTIPLE_ITEMS_REMOVED]: "Multiple items removed during borrowing",
+  [CAMERA_EVENT_TYPES.MULTIPLE_ITEMS_RETURNED]: "Multiple items detected during return",
+  [CAMERA_EVENT_TYPES.WRONG_COMPARTMENT_RETURN]: "Item returned to wrong compartment",
+  [CAMERA_EVENT_TYPES.RFID_REPEATED_TAP]: "Repeated RFID tap during transaction",
+  RFID_UNAUTHORIZED: "Unauthorized RFID card",
 };
 
 /** Stable codes from doc 06 §2 (plus a generic RFID fallback). */
@@ -31,6 +36,18 @@ export const INCIDENT_CODE_LABELS = {
   ITEM_SWITCHING: "Item Switching Between Boxes",
   DUPLICATE_TRANSACTION: "Duplicate Transaction Attempt",
   CAMERA_CAPTURE_FAILED: "Incident Snapshot Failed",
+  // Transaction integrity / violation incident types.
+  MULTIPLE_ITEMS_REMOVED: "Multiple Items Removed During Borrowing",
+  MULTIPLE_ITEMS_RETURNED: "Multiple Items Detected During Return",
+  WRONG_COMPARTMENT_RETURN: "Wrong Compartment Return",
+  BORROWING_TIMEOUT: "Borrowing Period Exceeded",
+  UNAUTHORIZED_ITEM_REMOVAL: "Unauthorized Item Removal",
+  RFID_REPEATED_TAP: "Repeated RFID Tap",
+  TRANSACTION_TIMEOUT: "Transaction Timeout",
+  RFID_UNAUTHORIZED: "Unauthorized RFID Card",
+  BORROW_LIMIT_REACHED: "Borrow Limit Reached (Attempted Second Item)",
+  RETURN_WITHOUT_BORROW: "Return Without Borrowing Record",
+  RETURN_NOT_ALLOWED: "Return Not Allowed (Item Not Borrowed By User)",
 };
 
 const SEVERITY_BY_CODE = {
@@ -52,10 +69,36 @@ const SEVERITY_BY_CODE = {
   SENSOR_FAULT: "SYSTEM",
   DUPLICATE_TRANSACTION: "MEDIUM",
   CAMERA_CAPTURE_FAILED: "SYSTEM",
+  MULTIPLE_ITEMS_REMOVED: "HIGH",
+  MULTIPLE_ITEMS_RETURNED: "MEDIUM",
+  WRONG_COMPARTMENT_RETURN: "HIGH",
+  BORROWING_TIMEOUT: "MEDIUM",
+  UNAUTHORIZED_ITEM_REMOVAL: "HIGH",
+  RFID_REPEATED_TAP: "LOW",
+  TRANSACTION_TIMEOUT: "LOW",
+  RFID_UNAUTHORIZED: "LOW",
+  BORROW_LIMIT_REACHED: "LOW",
+  RETURN_WITHOUT_BORROW: "MEDIUM",
+  RETURN_NOT_ALLOWED: "HIGH",
 };
 
 export function deriveIncidentCode(incident) {
+  // Explicit code emitted by the tower / worker / camera service wins.
+  if (incident.incidentCode && INCIDENT_CODE_LABELS[incident.incidentCode]) {
+    return incident.incidentCode;
+  }
   const note = `${incident.note || ""} ${incident.eventLabel || ""}`.toLowerCase();
+  for (const code of [
+    "MULTIPLE_ITEMS_REMOVED", "MULTIPLE_ITEMS_RETURNED", "WRONG_COMPARTMENT_RETURN",
+    "BORROWING_TIMEOUT", "UNAUTHORIZED_ITEM_REMOVAL", "RFID_REPEATED_TAP",
+    "TRANSACTION_TIMEOUT", "RFID_UNAUTHORIZED",
+  ]) {
+    if (note.includes(code.toLowerCase())) return code;
+  }
+  if (note.includes("multiple items") && note.includes("removed")) return "MULTIPLE_ITEMS_REMOVED";
+  if (note.includes("multiple items") && (note.includes("return") || note.includes("placed"))) return "MULTIPLE_ITEMS_RETURNED";
+  if (note.includes("wrong compartment")) return "WRONG_COMPARTMENT_RETURN";
+  if (note.includes("borrowing period") || note.includes("exceeded the allowed borrowing")) return "BORROWING_TIMEOUT";
   const expectedBox = Number(incident.expectedBoxNumber) || 0;
   const actualBox = Number(incident.actualBoxNumber) || 0;
   const wrongBox = expectedBox > 0 && actualBox > 0 && expectedBox !== actualBox;
@@ -69,6 +112,10 @@ export function deriveIncidentCode(incident) {
     if (note.includes("placed")) return "UNAUTHORIZED_PLACEMENT";
     return "NO_ACTIVE_AUTHORIZATION";
   }
+  if (incident.eventType === CAMERA_EVENT_TYPES.MULTIPLE_ITEMS_REMOVED) return "MULTIPLE_ITEMS_REMOVED";
+  if (incident.eventType === CAMERA_EVENT_TYPES.MULTIPLE_ITEMS_RETURNED) return "MULTIPLE_ITEMS_RETURNED";
+  if (incident.eventType === CAMERA_EVENT_TYPES.WRONG_COMPARTMENT_RETURN) return "WRONG_COMPARTMENT_RETURN";
+  if (incident.eventType === CAMERA_EVENT_TYPES.RFID_REPEATED_TAP) return "RFID_REPEATED_TAP";
   if (incident.eventType === CAMERA_EVENT_TYPES.RFID_DENIED) {
     if (note.includes("unregistered")) return "UNREGISTERED_RFID";
     if (note.includes("disabled")) return "DISABLED_RFID";

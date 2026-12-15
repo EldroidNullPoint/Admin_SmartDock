@@ -58,6 +58,7 @@ export default function IncidentsPage() {
   const [statusFilter, setStatusFilter] = useState("open");
   const [search, setSearch] = useState("");
   const [reviewing, setReviewing] = useState(null);
+  const [photoView, setPhotoView] = useState(null);
   const [logging, setLogging] = useState(false);
   const [restricting, setRestricting] = useState(false);
   const [busyKey, setBusyKey] = useState(null);
@@ -278,6 +279,12 @@ export default function IncidentsPage() {
                       <div className="actions">
                         <button
                           className="btn btn-outline btn-sm"
+                          onClick={() => setPhotoView(incident)}
+                        >
+                          View photo
+                        </button>
+                        <button
+                          className="btn btn-outline btn-sm"
                           onClick={() => runArchive(incident, !incident.archived)}
                           disabled={busyKey === incident.key}
                         >
@@ -360,7 +367,48 @@ export default function IncidentsPage() {
           onError={(err) => toast.error(friendlyError(err))}
         />
       )}
+      {photoView && (
+        <IncidentPhotoModal incident={photoView} onClose={() => setPhotoView(null)} />
+      )}
     </>
+  );
+}
+
+function IncidentPhotoModal({ incident, onClose }) {
+  const evidence = useEvidenceImage(incident.photoAvailable ? incident.cameraEventId : "");
+  const cameraEventMissing = !incident.cameraEventId;
+  return (
+    <Modal
+      title="Incident photo"
+      subtitle={`${incidentCodeLabel(incident.code)} - ${formatDateTime(incident.occurredAt)}`}
+      width={760}
+      onClose={onClose}
+    >
+      {incident.photoAvailable && !cameraEventMissing ? (
+        evidence.error ? (
+          <div className="card-error">
+            <strong>Photo unavailable.</strong> {incident.captureReason || evidence.error.message}
+          </div>
+        ) : evidence.loading || !evidence.src ? (
+          <div className="card-muted inline"><Spinner sm /> Loading camera evidence...</div>
+        ) : (
+          <img
+            className="violation-photo"
+            src={evidence.src}
+            alt={`Incident evidence${incident.boxNumber ? ` for Box ${incident.boxNumber}` : ""}`}
+          />
+        )
+      ) : (
+        <div className="card-muted">
+          <strong>Photo unavailable.</strong>{" "}
+          {incident.captureReason ||
+            (incident.captureStatus === "PENDING"
+              ? "Waiting for camera evidence from the monitor."
+              : "No camera snapshot is attached to this alert (camera service offline or event not captured).")}
+        </div>
+      )}
+      {incident.note ? <div className="card-muted mt-12">{incident.note}</div> : null}
+    </Modal>
   );
 }
 
@@ -494,6 +542,9 @@ function ReviewModal({ incident, equipment, onClose, onSaved, onError }) {
         <DetailRow label="Code" value={<span className="mono">{incident.code || "—"}</span>} />
         <DetailRow label="Severity" value={severity} />
         <DetailRow label="Expected / actual box" value={`${incident.expectedBoxNumber || "—"} / ${incident.actualBoxNumber || incident.boxNumber || "—"}`} />
+        <DetailRow label="Affected compartments" value={incident.affectedBoxes || incident.boxNumber || "—"} />
+        <DetailRow label="Account blocked" value={incident.accountBlocked ? "Yes (automatic)" : "No"} />
+        <DetailRow label="Resolution status" value={incident.review?.status || incident.resolutionStatus || "NEW"} />
         <DetailRow label="Source" value={incident.kind === INCIDENT_KIND.CAMERA ? "Camera" : "Tower"} />
         <DetailRow label="Borrower" value={incident.userName || incident.uid || "Unknown"} />
         <DetailRow label="Item" value={incident.itemId || incident.equipmentName || "—"} />

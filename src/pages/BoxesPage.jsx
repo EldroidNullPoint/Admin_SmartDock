@@ -3,7 +3,7 @@ import { useDevices, useEquipment, useTransactions } from "../hooks/useData";
 import { DEVICE_OFFLINE_AFTER_MINUTES, EQUIPMENT_STATUS, MAX_BOXES } from "../config/operations";
 import { useLoanHelpers } from "../hooks/policyContext";
 import { formatDateTime } from "../utils/loan";
-import { EmptyState, ErrorCard, PageLoading, StatusPill } from "../components/ui";
+import { EmptyState, EquipmentThumb, ErrorCard, PageLoading, StatusPill } from "../components/ui";
 import { IconBox } from "../components/ui/Icons";
 
 const MINUTE = 60 * 1000;
@@ -162,17 +162,22 @@ export default function BoxesPage() {
             const lastEvent = lastEventByBox.get(item.id);
             const overdue = isOverdue(item, now);
             const isAlert = overdue || item.status === EQUIPMENT_STATUS.MISSING;
-            const ledTone = isAlert
-              ? "red"
-              : item.status === EQUIPMENT_STATUS.AVAILABLE
-                ? "green"
-                : item.status === EQUIPMENT_STATUS.MAINTENANCE
-                  ? "amber"
-                  : "neutral";
+            const hwFault = item.hardwareFault === true || item.sensorOk === false || item.ledOk === false;
+            const ledTone = hwFault
+              ? "amber"
+              : isAlert
+                ? "red"
+                : item.status === EQUIPMENT_STATUS.AVAILABLE
+                  ? "green"
+                  : item.status === EQUIPMENT_STATUS.MAINTENANCE
+                    ? "amber"
+                    : "neutral";
             const bayCode = `BOX ${String(item.boxNumber || 0).padStart(2, "0")}`;
             const sensorLabel =
-              sensor.occupied === "present"
-                ? "Occupied"
+              item.sensorOk === false
+                ? "Fault"
+                : sensor.occupied === "present"
+                  ? "Occupied"
                 : sensor.occupied === "empty"
                   ? "Empty"
                   : sensor.occupied === "missing"
@@ -195,7 +200,9 @@ export default function BoxesPage() {
                   ? "Checked out"
                   : "Unknown";
             const healthHeadline =
-              item.status === EQUIPMENT_STATUS.MISSING
+              hwFault
+                ? "Under Maintenance (sensor/LED fault)"
+                : item.status === EQUIPMENT_STATUS.MISSING
                 ? "Alert · Item Missing"
                 : overdue
                   ? "Alert · Bay Overdue"
@@ -221,6 +228,7 @@ export default function BoxesPage() {
                 </div>
 
                 <div className="box-monitor-body">
+                  <EquipmentThumb equipment={item} />
                   <div className="box-monitor-title">
                     <span className="name">{healthHeadline}</span>
                     <span className="box-micro mono">

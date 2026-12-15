@@ -120,7 +120,9 @@ export function useEquipment() {
   const stats = useMemo(() => {
     const total = res.docs.length;
     const borrowed = res.docs.filter((e) => e.status === EQUIPMENT_STATUS.BORROWED);
-    const available = res.docs.filter((e) => e.status === EQUIPMENT_STATUS.AVAILABLE);
+    const available = res.docs.filter(
+      (e) => e.status === EQUIPMENT_STATUS.AVAILABLE && e.occupied !== false
+    );
     const overdue = borrowed.filter((e) => isOverdue(e, now));
     const escalated = overdue.filter((e) => isEscalated(e, now));
     const dueSoon = borrowed.filter((e) => dueState(e.dueAt, now) === "DUE_SOON");
@@ -238,6 +240,7 @@ export function useCameraHealth() {
       recording: d.recording === true,
       currentSegment: d.currentSegment || "",
       retentionDays: num(d.retentionDays),
+      surveillanceRetentionDays: num(d.surveillanceRetentionDays),
       surveillanceEnabled: d.surveillanceEnabled === true,
       updatedAt: num(d.updatedAt),
     }),
@@ -296,4 +299,26 @@ export function useAlertCount(transactions, now, archivedKeys = null) {
         !archivedKeys?.has(incidentKey(INCIDENT_KIND.TRANSACTION, t.id)),
     ).length;
   }, [transactions, now, archivedKeys]);
+}
+
+// Borrower-submitted incident reports ("Report a Happening").
+export function useUserReports() {
+  return useCollection("userReports", {
+    mapDoc: (d) => ({
+      ...d,
+      uid: d.uid || "",
+      userName: d.userName || "",
+      email: d.email || "",
+      category: d.category || "OTHER",
+      description: d.description || "",
+      status: d.status || "NEW",
+      boxNumber: num(d.boxNumber),
+      occurredAt: num(d.occurredAt),
+      createdAt: num(d.createdAt),
+      reviewedAt: num(d.reviewedAt),
+      adminNotes: d.adminNotes || "",
+      resolution: d.resolution || "",
+      reviewedByEmail: d.reviewedByEmail || "",
+    }),
+  });
 }

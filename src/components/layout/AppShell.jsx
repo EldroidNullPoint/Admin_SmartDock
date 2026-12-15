@@ -10,6 +10,7 @@ import { SITE } from "../../config/site";
 import NotificationsPage from "../../pages/NotificationsPage";
 import { ConfirmDialog, LiveClock, Modal } from "../ui";
 import {
+  IconAlert,
   IconBell,
   IconDashboard,
   IconGrid,
@@ -44,6 +45,7 @@ const NAV = [
     ],
   },
   { to: "/logs", label: "Logs", icon: IconLogs },
+  { to: "/reports", label: "Reports", icon: IconAlert },
 ];
 
 const TITLES = {
@@ -61,6 +63,7 @@ const TITLES = {
   "/notification-settings": "Notification settings",
   "/extension-requests": "Extension requests",
   "/logs": "Logs",
+  "/reports": "Borrower reports",
 };
 
 export default function AppShell() {
@@ -70,6 +73,14 @@ export default function AppShell() {
   const [maintenanceModal, setMaintenanceModal] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+  const [graceUntil, setGraceUntil] = useState(0);
+  const [graceNow, setGraceNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!graceUntil) return undefined;
+    const timer = setInterval(() => setGraceNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [graceUntil]);
+  const graceRemaining = Math.max(0, Math.ceil((graceUntil - graceNow) / 1000));
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("smartdock-sidebar-collapsed") === "true");
   const location = useLocation();
@@ -128,6 +139,15 @@ export default function AppShell() {
       await setMaintenanceMode(next, maintenance.message || MAINTENANCE_DEFAULT_MESSAGE);
       toast.success(next ? "Maintenance mode enabled." : "Maintenance mode disabled.");
       setMaintenanceModal(false);
+      if (next) {
+        // Safety grace period: the tower polls maintenance every ~10 s and Snek
+        // every ~3 s. Wait 20 s before the admin starts opening boxes.
+        const until = Date.now() + 20_000;
+        setGraceNow(Date.now());
+        setGraceUntil(until);
+      } else {
+        setGraceUntil(0);
+      }
     } catch (error) {
       toast.error(error?.message || "Could not change maintenance mode.");
     } finally {
@@ -297,6 +317,40 @@ export default function AppShell() {
           onClose={() => setNotifOpen(false)}
         >
           <NotificationsPage />
+        </Modal>
+      )}
+      {graceUntil > 0 && (
+        <Modal
+          title="Maintenance mode is activating"
+          subtitle="Please wait before opening or changing items inside the SmartDock boxes."
+          onClose={graceRemaining === 0 ? () => setGraceUntil(0) : undefined}
+        >
+          <div className="card-muted">
+            Maintenance mode is enabled and borrower apps are blocked. The tower
+            needs a few seconds (polls every ~10 s) to pause all sensor triggers
+            and RFID sessions. Wait for this countdown to finish before servicing
+            the boxes.
+          </div>
+          <div style={{ textAlign: "center", margin: "24px 0" }}>
+            <div className="mono" style={{ fontSize: 44, fontWeight: 700 }}>
+              {graceRemaining}s
+            </div>
+            <div className="meta">
+              {graceRemaining > 0
+                ? "Do not open or replace items in the boxes yet."
+                : "The tower and camera service are now paused. You may start servicing the boxes."}
+            </div>
+          </div>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={graceRemaining > 0}
+              onClick={() => setGraceUntil(0)}
+            >
+              {graceRemaining > 0 ? `Please wait ${graceRemaining}s` : "Start servicing boxes"}
+            </button>
+          </div>
         </Modal>
       )}
       {maintenanceModal && (

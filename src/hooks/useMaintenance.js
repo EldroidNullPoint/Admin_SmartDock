@@ -25,6 +25,7 @@ export function useMaintenance() {
         setState({
           enabled: data.enabled === true,
           message: data.message || MAINTENANCE_DEFAULT_MESSAGE,
+          updatedAt: Number(data.updatedAt) || 0,
           loading: false,
         });
       },

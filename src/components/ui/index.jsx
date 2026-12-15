@@ -72,6 +72,9 @@ export function StatusPill({ equipment, now = Date.now(), large }) {
   } else if (equipment.status === EQUIPMENT_STATUS.INACTIVE) {
     cls = "pill-outline";
     label = "Inactive";
+  } else if (equipment.occupied === false) {
+    cls = "pill-outline";
+    label = "Empty";
   }
   return <span className={`pill ${cls}${large ? " pill-lg" : ""}`}>{label}</span>;
 }

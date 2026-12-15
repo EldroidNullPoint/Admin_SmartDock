@@ -4,9 +4,8 @@ import { useAdminActions, useCameraEvents, useEquipment, useTransactions } from 
 import { useEvidenceImage } from "../hooks/useEvidenceImage";
 import { auditTransactionPhotoView, getTransactionPhoto } from "../services/transactionPhotoService";
 import { formatDateTime } from "../utils/loan";
-import { downloadText, toCsv } from "../utils/csv";
 import { DetailRow, EmptyState, ErrorCard, Modal, PageLoading, Spinner, TypePill } from "../components/ui";
-import { IconAlert, IconDownload, IconHistory, IconSearch } from "../components/ui/Icons";
+import { IconHistory, IconSearch } from "../components/ui/Icons";
 
 const TYPES = [
   ["all", "All events"],
@@ -92,23 +91,6 @@ export default function HistoryPage() {
     setPhoto(null);
   };
 
-  const exportCsv = () => {    const csv = toCsv(rows, [
-      { key: "timestamp", label: "Timestamp (ISO)", format: (v) => (v ? new Date(v).toISOString() : "") },
-      { key: "timestamp", label: "Local time", format: (v) => formatDateTime(v) },
-      { key: "type", label: "Type" },
-      { key: "status", label: "Status" },
-      { key: "source", label: "Source" },
-      { key: "userName", label: "Borrower" },
-      { key: "uid", label: "Borrower UID" },
-      { key: "equipmentName", label: "Equipment" },
-      { key: "equipmentId", label: "Equipment ID" },
-      { key: "boxNumber", label: "Box" },
-      { key: "note", label: "Note" },
-    ]);
-    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    downloadText(`smartdock-history-${stamp}.csv`, csv);
-  };
-
   if (loading) return <PageLoading />;
   if (error) return <ErrorCard error={error} />;
 
@@ -118,16 +100,6 @@ export default function HistoryPage() {
         <div>
           <h1>Borrowing history</h1>
           <p className="sub">Every borrow, return, overdue and alert event · newest first · {rows.length} of {transactions.length} shown</p>
-        </div>
-        <div className="actions">
-          <Link className="btn btn-outline" to="/overdue">
-            <IconAlert size={18} />
-            Overdue loans
-          </Link>
-          <button className="btn btn-primary" onClick={exportCsv} disabled={rows.length === 0}>
-            <IconDownload size={18} />
-            Export CSV
-          </button>
         </div>
       </div>
 

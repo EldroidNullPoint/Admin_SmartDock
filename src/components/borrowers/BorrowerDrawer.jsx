@@ -1,22 +1,18 @@
 import { useMemo, useState } from "react";
 import { Drawer, DetailRow, EquipmentThumb, Modal, Spinner, StatusPill, TypePill } from "../ui";
-import { IconFlag } from "../ui/Icons";
 import { useToast } from "../../context/ToastContext";
-import { useNotifications } from "../../hooks/useData";
-import { flagBorrower, unflagBorrower, updateProfile } from "../../services/userService";
 import { friendlyError } from "../../services/errors";
 import { formatDate, formatDateTime, fullName, initials } from "../../utils/loan";
 import { useLoanHelpers } from "../../hooks/policyContext";
-import { isValidName, isValidRfidUid, normalizeRfidUid } from "../../utils/validators";
+import { isValidRfidUid, normalizeRfidUid } from "../../utils/validators";
 import { assignRfid, disableRfid, setBorrowerStatus } from "../../services/adminService";
 
-const TABS = ["Access & RFID", "Profile", "Loans", "History", "Inbox"];
+const TABS = ["Access & RFID", "Profile", "Extensions", "History"];
 
 export default function BorrowerDrawer({ user, equipment, transactions, now, onClose }) {
   const toast = useToast();
   const { dueLabel } = useLoanHelpers();
   const [tab, setTab] = useState("Access & RFID");
-  const [flagModal, setFlagModal] = useState(false);
   const [reasonAction, setReasonAction] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -30,7 +26,6 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
     try {
       await fn();
       toast.success(message);
-      setFlagModal(false);
       setReasonAction(null);
     } catch (err) {
       toast.error(friendlyError(err));
@@ -64,67 +59,37 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
         ) : (
           <span className="pill pill-due-soon">No RFID card</span>
         )}
-        {user.flagged && <span className="pill pill-overdue">Flagged</span>}
+        {user.accountStatus === "SUSPENDED" && <span className="pill pill-overdue">Blocked</span>}
       </div>
 
-      {(user.flagged || user.wrongBoxWarnings > 0) && (
-        <div className={`br-notice-card${user.flagged ? " has-flag" : ""}`}>
-          {user.flagged && (
-            <div className="br-notice-flag">
-              <span className="br-notice-icon" aria-hidden="true">
-                <IconFlag size={16} />
-              </span>
-              <div className="grow" style={{ minWidth: 0 }}>
-                <div className="br-notice-title">{user.flagReason || "Account flagged"}</div>
-                {user.flaggedAt > 0 && (
-                  <div className="br-notice-sub">Flagged {formatDateTime(user.flaggedAt)}</div>
-                )}
+      {user.wrongBoxWarnings > 0 && (
+        <div className="br-notice-card">
+          <div className="br-notice-warn">
+            <div className="br-notice-warn-head">
+              <span className="bold" style={{ fontSize: 13 }}>Wrong-box warnings</span>
+              <div className="br-warn-meter">
+                <div className="br-warn-bars" aria-hidden="true">
+                  {[1, 2, 3].map((step) => (
+                    <span key={step} className={step <= user.wrongBoxWarnings ? "is-filled" : ""} />
+                  ))}
+                </div>
+                <span className="muted small">{user.wrongBoxWarnings} of 3</span>
               </div>
-              <button
-                type="button"
-                className="btn br-remove-flag-btn"
-                onClick={() =>
-                  setReasonAction({
-                    title: "Remove borrower flag",
-                    success: "Flag removed.",
-                    submit: (reason) => unflagBorrower(user.uid, reason),
-                  })
-                }
-                disabled={busy}
-              >
-                Remove flag
-              </button>
             </div>
-          )}
-
-          {user.wrongBoxWarnings > 0 && (
-            <div className="br-notice-warn">
-              <div className="br-notice-warn-head">
-                <span className="bold" style={{ fontSize: 13 }}>Wrong-box warnings</span>
-                <div className="br-warn-meter">
-                  <div className="br-warn-bars" aria-hidden="true">
-                    {[1, 2, 3].map((step) => (
-                      <span key={step} className={step <= user.wrongBoxWarnings ? "is-filled" : ""} />
-                    ))}
-                  </div>
-                  <span className="muted small">{user.wrongBoxWarnings} of 3</span>
-                </div>
+            {user.wrongBoxLastAt > 0 && (
+              <div className="meta" style={{ marginTop: 4 }}>
+                {formatDateTime(user.wrongBoxLastAt)}
+                {user.wrongBoxLastBoxNumber > 0
+                  ? ` · Placed in Box ${user.wrongBoxLastBoxNumber}, belongs in Box ${user.wrongBoxLastExpectedBoxNumber}.`
+                  : "."}
               </div>
-              {user.wrongBoxLastAt > 0 && (
-                <div className="meta" style={{ marginTop: 4 }}>
-                  {formatDateTime(user.wrongBoxLastAt)}
-                  {user.wrongBoxLastBoxNumber > 0
-                    ? ` · Placed in Box ${user.wrongBoxLastBoxNumber}, belongs in Box ${user.wrongBoxLastExpectedBoxNumber}.`
-                    : "."}
-                </div>
-              )}
-              {user.accountStatus === "SUSPENDED" && user.blockedReason === "WRONG_BOX_WARNINGS" && (
-                <div className="meta" style={{ color: "var(--error-red)", marginTop: 4 }}>
-                  Auto-blocked after 3 warnings. Reinstate only after an in-person appeal.
-                </div>
-              )}
-            </div>
-          )}
+            )}
+            {user.accountStatus === "SUSPENDED" && user.blockedReason === "WRONG_BOX_WARNINGS" && (
+              <div className="meta" style={{ color: "var(--error-red)", marginTop: 4 }}>
+                Blocked after 3 warnings. Unblock only after an in-person appeal.
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -133,7 +98,7 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
           <div className="card-muted">
             <strong>Awaiting admin approval</strong>
             <div className="meta mt-8">
-              Approve this registration to allow borrowing access. RFID card assignment, loans, and activity history become available once approved.
+              Approve this registration to allow borrowing access. RFID card assignment, borrowing, and activity history become available once approved.
             </div>
           </div>
 
@@ -186,7 +151,7 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
             {TABS.map((t) => (
               <button key={t} type="button" className={`br-tab${tab === t ? " active" : ""}`} onClick={() => setTab(t)}>
                 <span>{t}</span>
-                {t === "Loans" && loans.length > 0 && <span className="br-tab-count">{loans.length}</span>}
+                {t === "Extensions" && loans.length > 0 && <span className="br-tab-count">{loans.length}</span>}
               </button>
             ))}
           </div>
@@ -201,11 +166,9 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
             />
           )}
 
-          {tab === "Profile" && (
-            <ProfileForm user={user} busy={busy} onSave={(data) => run(() => updateProfile(user.uid, data), "Profile saved.")} onFlag={() => setFlagModal(true)} />
-          )}
+          {tab === "Profile" && <ProfileDetails user={user} />}
 
-          {tab === "Loans" &&
+          {tab === "Extensions" &&
             (loans.length === 0 ? (
               <div className="card-muted">This borrower is not holding any equipment.</div>
             ) : (
@@ -239,14 +202,9 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
                 </div>
               ))
             ))}
-
-          {tab === "Inbox" && <InboxTab uid={user.uid} />}
         </>
       )}
 
-      {flagModal && (
-        <FlagModal user={user} busy={busy} onClose={() => setFlagModal(false)} onConfirm={(reason) => run(() => flagBorrower(user.uid, reason), `${fullName(user)} flagged.`)} />
-      )}
       {reasonAction && (
         <ReasonActionModal
           action={reasonAction}
@@ -260,56 +218,17 @@ export default function BorrowerDrawer({ user, equipment, transactions, now, onC
   );
 }
 
-function ProfileForm({ user, busy, onSave, onFlag }) {
-  const [firstName, setFirstName] = useState(user.firstName);
-  const [lastName, setLastName] = useState(user.lastName);
-  const [notifications, setNotifications] = useState(user.notificationsEnabled);
-  const [errors, setErrors] = useState({});
-
-  const submit = (e) => {
-    e.preventDefault();
-    const errs = {};
-    if (!isValidName(firstName)) errs.firstName = "Enter a first name.";
-    if (!isValidName(lastName)) errs.lastName = "Enter a last name.";
-    setErrors(errs);
-    if (Object.keys(errs).length) return;
-    onSave({ firstName, lastName, notificationsEnabled: notifications });
-  };
-
-  const dirty =
-    firstName !== user.firstName || lastName !== user.lastName || notifications !== user.notificationsEnabled;
-
+function ProfileDetails({ user }) {
   return (
-    <form onSubmit={submit} noValidate className="eq-modal-form">
-      <div className="eq-modal-row-2">
-        <div className="field">
-          <label>First name</label>
-          <input className={`input${errors.firstName ? " invalid" : ""}`} value={firstName} onChange={(e) => setFirstName(e.target.value)} />
-          {errors.firstName && <span className="field-error">{errors.firstName}</span>}
-        </div>
-        <div className="field">
-          <label>Last name</label>
-          <input className={`input${errors.lastName ? " invalid" : ""}`} value={lastName} onChange={(e) => setLastName(e.target.value)} />
-          {errors.lastName && <span className="field-error">{errors.lastName}</span>}
-        </div>
-      </div>
-      <label className="switch">
-        <input type="checkbox" checked={notifications} onChange={(e) => setNotifications(e.target.checked)} />
-        <span>Due-date reminders enabled</span>
-      </label>
-      <DetailRow label="E-mail" value={user.email} />
-      <div className="modal-actions eq-modal-footer">
-        {!user.flagged && (
-          <button type="button" className="btn btn-danger" onClick={onFlag} disabled={busy}>
-            <IconFlag size={16} />
-            Flag account
-          </button>
-        )}
-        <button type="submit" className="btn btn-primary" disabled={busy || !dirty}>
-          {busy ? <Spinner sm light /> : "Save changes"}
-        </button>
-      </div>
-    </form>
+    <div className="br-access-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 0 }}>
+      <DetailRow label="First name" value={user.firstName || "—"} />
+      <DetailRow label="Last name" value={user.lastName || "—"} />
+      <DetailRow label="E-mail" value={user.email || "—"} />
+      <DetailRow label="Sign-in method" value={user.provider === "google.com" ? "Google" : "E-mail"} />
+      <DetailRow label="Due-date reminders" value={user.notificationsEnabled ? "Enabled" : "Disabled"} />
+      <DetailRow label="Registered" value={formatDate(user.createdAt)} />
+      <DetailRow label="Account ID" value={<span className="mono">{user.uid}</span>} />
+    </div>
   );
 }
 
@@ -317,7 +236,7 @@ function AccountControls({ user, busy, onAction, onAssign, onDisable }) {
   const [cardUid, setCardUid] = useState(user.rfidCardUid);
   const [cardError, setCardError] = useState("");
   const pending = user.accountStatus === "REGISTERED_PENDING_VERIFICATION";
-  const suspended = user.accountStatus === "SUSPENDED";
+  const blocked = user.accountStatus === "SUSPENDED";
   const hasActiveCard = user.rfidCardUid && user.rfidStatus === "ACTIVE";
 
   const assign = (event) => {
@@ -329,8 +248,8 @@ function AccountControls({ user, busy, onAction, onAssign, onDisable }) {
     onAssign(normalizeRfidUid(cardUid), hasActiveCard ? "RFID replacement confirmed by staff" : "RFID issued by staff");
   };
 
-  const accountTitle = suspended
-    ? "Account suspended"
+  const accountTitle = blocked
+    ? "Account blocked"
     : user.accountStatus === "REJECTED"
       ? "Registration rejected"
       : user.accountStatus === "APPROVED_NO_RFID"
@@ -338,8 +257,8 @@ function AccountControls({ user, busy, onAction, onAssign, onDisable }) {
         : "Account active";
   const accountSub =
     user.accountStatusReason ||
-    (suspended
-      ? "Borrowing disabled until reinstated"
+    (blocked
+      ? "Borrowing disabled until unblocked"
       : user.accountStatus === "REJECTED"
         ? "Cannot borrow or register cards"
         : "Can borrow and return items");
@@ -356,7 +275,7 @@ function AccountControls({ user, busy, onAction, onAssign, onDisable }) {
       <div className="br-access-row">
         <div className="inline" style={{ gap: 12 }}>
           <span
-            className={`box-led ${suspended || user.accountStatus === "REJECTED" ? "box-led--red" : "box-led--green"}`}
+            className={`box-led ${blocked || user.accountStatus === "REJECTED" ? "box-led--red" : "box-led--green"}`}
             aria-hidden="true"
           />
           <div>
@@ -371,20 +290,20 @@ function AccountControls({ user, busy, onAction, onAssign, onDisable }) {
               <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => onAction({ status: "REJECTED", title: "Reject registration", success: "Registration rejected." })}>Reject</button>
             </>
           )}
-          {!pending && !suspended && user.accountStatus !== "REJECTED" && (
-            <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => onAction({ status: "SUSPENDED", title: "Suspend borrower", success: "Borrower suspended. Existing loans remain unchanged." })}>
-              Suspend account
+          {!pending && !blocked && user.accountStatus !== "REJECTED" && (
+            <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => onAction({ status: "SUSPENDED", title: "Block borrower", success: "Borrower blocked." })}>
+              Block account
             </button>
           )}
-          {suspended && (
-            <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => onAction({ status: user.rfidCardUid ? "ACTIVE" : "APPROVED_NO_RFID", title: "Reinstate borrower", success: "Borrower reinstated." })}>
-              Reinstate account
+          {blocked && (
+            <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => onAction({ status: user.rfidCardUid ? "ACTIVE" : "APPROVED_NO_RFID", title: "Unblock borrower", success: "Borrower unblocked." })}>
+              Unblock account
             </button>
           )}
         </div>
       </div>
 
-      {user.accountStatus !== "REJECTED" && !suspended && (
+      {user.accountStatus !== "REJECTED" && !blocked && (
         <form className="eq-modal-form br-rfid-box" onSubmit={assign}>
           <div className="br-rfid-head">
             <span className="bold" style={{ fontSize: 13.5 }}>RFID card</span>
@@ -456,54 +375,4 @@ function ReasonActionModal({ action, user, busy, onClose, onConfirm }) {
       </form>
     </Modal>
   );
-}
-
-function FlagModal({ user, busy, onClose, onConfirm }) {
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-  const submit = () => {
-    if (reason.trim().length < 5) {
-      setError("Enter a reason of at least 5 characters.");
-      return;
-    }
-    onConfirm(reason.trim());
-  };
-  return (
-    <Modal title={`Flag ${fullName(user)}`} subtitle="FR-07: flagged accounts are highlighted for staff. The borrower app is not blocked." onClose={busy ? undefined : onClose}>
-      <div className="field">
-        <label>Reason</label>
-        <textarea className={`textarea${error ? " invalid" : ""}`} value={reason} onChange={(e) => { setReason(e.target.value); setError(""); }} placeholder="e.g. Repeated overdue returns" />
-        {error && <span className="field-error">{error}</span>}
-      </div>
-      <div className="modal-actions">
-        <button className="btn btn-outline" onClick={onClose} disabled={busy}>
-          Cancel
-        </button>
-        <button className="btn btn-danger" onClick={submit} disabled={busy}>
-          {busy ? <Spinner sm /> : "Flag account"}
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-function InboxTab({ uid }) {
-  const { docs, loading, error } = useNotifications();
-  const mine = useMemo(() => docs.filter((n) => n.uid === uid), [docs, uid]);
-  if (loading) return <Spinner />;
-  if (error) return <div className="card-error">Could not load notifications: {error.message}</div>;
-  if (mine.length === 0) return <div className="card-muted">No notifications have been sent to this borrower.</div>;
-  return mine.map((n) => (
-    <div key={n.id} className={`row-card${n.read ? " muted-row" : ""}`}>
-      <div className="grow">
-        <div className="title" style={{ fontWeight: n.read ? 500 : 700 }}>{n.title}</div>
-        <div className="body">{n.body}</div>
-        <div className="meta">
-          {formatDateTime(n.createdAt)} · {n.read ? "read" : "unread"}
-        </div>
-      </div>
-      <TypePill type={n.type} />
-      {!n.read && <span className="unread-dot" />}
-    </div>
-  ));
 }

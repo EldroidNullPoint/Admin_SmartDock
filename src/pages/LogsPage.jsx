@@ -190,7 +190,7 @@ export default function LogsPage() {
           <option value="RFID">RFID</option>
           <option value="CAMERA">Camera</option>
           <option value="TOWER">Tower / ESP32</option>
-          <option value="LOAN">Loans</option>
+          <option value="LOAN">Extensions</option>
           <option value="ADMIN">Admin</option>
         </select>
 

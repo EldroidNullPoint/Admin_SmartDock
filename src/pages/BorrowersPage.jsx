@@ -8,7 +8,6 @@ import { formatDate, fullName, initials } from "../utils/loan";
 import { useLoanHelpers } from "../hooks/policyContext";
 import BorrowerDrawer from "../components/borrowers/BorrowerDrawer";
 import ExtensionRequestsPage from "./ExtensionRequestsPage";
-import OverduePage from "./OverduePage";
 import RegistrationsPage from "./RegistrationsPage";
 import { EmptyState, ErrorCard, PageLoading, Pagination } from "../components/ui";
 import { IconPeople, IconSearch } from "../components/ui/Icons";
@@ -17,10 +16,9 @@ const FILTERS = [
   ["all", "All"],
   ["holding", "Holding items"],
   ["overdue", "Overdue"],
-  ["flagged", "Flagged"],
   ["no_card", "No RFID card"],
   ["pending", "Pending review"],
-  ["suspended", "Suspended"],
+  ["suspended", "Blocked"],
 ];
 
 export default function BorrowersPage({ initialTab = "borrowers" }) {
@@ -85,8 +83,6 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
           return h.count > 0;
         case "overdue":
           return h.overdue > 0;
-        case "flagged":
-          return u.flagged;
         case "no_card":
           return !u.rfidCardUid;
         case "pending":
@@ -111,8 +107,6 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
         <RegistrationsPage />
       ) : initialTab === "extensions" ? (
         <ExtensionRequestsPage />
-      ) : initialTab === "overdue" ? (
-        <OverduePage />
       ) : (
         <>
           {pendingLossReports.length > 0 && (
@@ -193,7 +187,9 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
                   const statusLabel =
                     u.accountStatus === "REGISTERED_PENDING_VERIFICATION"
                       ? "PENDING REVIEW"
-                      : u.accountStatus.replaceAll("_", " ");
+                      : u.accountStatus === "SUSPENDED"
+                        ? "BLOCKED"
+                        : u.accountStatus.replaceAll("_", " ");
                   return (
                     <tr
                       key={u.uid}
@@ -234,8 +230,7 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
                         <span className={`pill ${u.accountStatus === "REGISTERED_PENDING_VERIFICATION" ? "pill-due-soon" : u.accountStatus === "REJECTED" || u.accountStatus === "SUSPENDED" ? "pill-overdue" : "pill-available"}`}>
                           {statusLabel}
                         </span>
-                        {u.flagged && <span className="pill pill-overdue" style={{ marginLeft: 6 }}>Flagged</span>}
-                      </td>
+                                      </td>
                       <td className="muted">{u.provider === "google.com" ? "Google" : "E-mail"}</td>
                       <td className="muted">{formatDate(u.createdAt)}</td>
                     </tr>

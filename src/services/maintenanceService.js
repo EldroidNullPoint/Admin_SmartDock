@@ -54,6 +54,53 @@ export async function setMaintenanceMode(enabled, message = MAINTENANCE_DEFAULT_
 }
 
 /**
+ * Ends any active maintenance immediately - manual enabled flag AND any
+ * scheduled window (whether upcoming or currently active). Audit-logged.
+ */
+export async function endMaintenanceNow() {
+  const now = Date.now();
+  const admin = actor();
+  const maintenanceRef = doc(db, "maintenance", "status");
+  await runTransaction(db, async (tx) => {
+    const existing = await tx.get(maintenanceRef);
+    const previous = existing.exists() ? existing.data() : {};
+    tx.set(
+      maintenanceRef,
+      {
+        enabled: false,
+        scheduledStartAt: 0,
+        scheduledEndAt: 0,
+        announcement: "",
+        scheduleId: "",
+        scheduledAt: 0,
+        scheduledBy: "",
+        scheduledByEmail: "",
+        updatedAt: now,
+        updatedBy: admin.uid,
+        updatedByEmail: admin.email,
+        serverUpdatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+    tx.set(doc(collection(db, "adminActions")), {
+      action: "maintenance_toggled",
+      actorUid: admin.uid,
+      actorEmail: admin.email,
+      targetType: "maintenance",
+      targetId: "status",
+      reason: "Maintenance ended by administrator (manual and/or scheduled).",
+      previousState: {
+        enabled: previous.enabled === true,
+        scheduledStartAt: Number(previous.scheduledStartAt) || 0,
+        scheduledEndAt: Number(previous.scheduledEndAt) || 0,
+      },
+      resultingState: { enabled: false, scheduledStartAt: 0, scheduledEndAt: 0 },
+      timestamp: now,
+    });
+  });
+}
+
+/**
  * Schedules a future maintenance window and announces it to every borrower.
  * The tower and borrower apps activate maintenance automatically when
  * `scheduledStartAt` is reached and leave it when `scheduledEndAt` passes

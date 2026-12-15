@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { useEquipment, useExtensionRequests, useNotifications, useTransactions, useUsers } from "../../hooks/useData";
+import { useEquipment, useExtensionRequests, useTransactions, useUsers } from "../../hooks/useData";
 import { useMaintenance } from "../../hooks/useMaintenance";
 import {
   cancelMaintenanceSchedule,
+  endMaintenanceNow,
   scheduleMaintenance,
   setMaintenanceMode,
 } from "../../services/maintenanceService";
@@ -14,11 +15,9 @@ import {
 } from "../../config/maintenance";
 import { useToast } from "../../context/ToastContext";
 import { SITE } from "../../config/site";
-import NotificationsPage from "../../pages/NotificationsPage";
 import { ConfirmDialog, LiveClock, Modal } from "../ui";
 import {
   IconAlert,
-  IconBell,
   IconDashboard,
   IconGrid,
   IconLogout,
@@ -47,7 +46,6 @@ const NAV = [
     children: [
       { to: "/registrations", label: "Registrations", badgeKey: "registrations" },
       { to: "/extension-requests", label: "Extension requests", badgeKey: "extensions" },
-      { to: "/overdue", label: "Overdue loans", badgeKey: "overdue" },
       { to: "/history", label: "History" },
     ],
   },
@@ -62,12 +60,9 @@ const TITLES = {
   "/borrowers": "Borrowers",
   "/registrations": "Registrations",
   "/history": "Borrowing history",
-  "/overdue": "Overdue loans",
   "/incidents": "Incidents",
   "/security-stats": "Security statistics",
   "/surveillance": "24-hour surveillance",
-  "/notifications": "Notifications",
-  "/notification-settings": "Notification settings",
   "/extension-requests": "Extension requests",
   "/logs": "Logs",
   "/reports": "Borrower reports",
@@ -78,7 +73,6 @@ export default function AppShell() {
   const toast = useToast();
   const maintenance = useMaintenance();
   const [maintenanceModal, setMaintenanceModal] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
   const [maintenanceBusy, setMaintenanceBusy] = useState(false);
   const [maintStart, setMaintStart] = useState("");
   const [maintEnd, setMaintEnd] = useState("");
@@ -97,9 +91,7 @@ export default function AppShell() {
   const equipmentState = useEquipment();
   const transactionState = useTransactions(200);
   const { docs: extensionRequests } = useExtensionRequests();
-  const { docs: notifications } = useNotifications();
   const { docs: users } = useUsers();
-  const unreadNotifs = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
   const pendingRegistrations = useMemo(
     () => users.filter((u) => u.accountStatus === "REGISTERED_PENDING_VERIFICATION").length,
     [users],
@@ -109,10 +101,9 @@ export default function AppShell() {
     [extensionRequests],
   );
   const badges = {
-    borrowers: pendingRegistrations + pendingExtensions + equipmentState.stats.overdue,
+    borrowers: pendingRegistrations + pendingExtensions,
     registrations: pendingRegistrations,
     extensions: pendingExtensions,
-    overdue: equipmentState.stats.overdue,
   };
   const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
 
@@ -227,7 +218,12 @@ export default function AppShell() {
     setMaintenanceBusy(true);
     try {
       const next = typeof forceValue === "boolean" ? forceValue : !maintenance.manualEnabled;
-      await setMaintenanceMode(next, maintenance.message || MAINTENANCE_DEFAULT_MESSAGE);
+      if (next) {
+        await setMaintenanceMode(true, maintenance.message || MAINTENANCE_DEFAULT_MESSAGE);
+      } else {
+        // Ends manual maintenance AND any active/pending scheduled window.
+        await endMaintenanceNow();
+      }
       toast.success(next ? "Maintenance mode enabled." : "Maintenance mode disabled.");
       setMaintenanceModal(false);
       if (next) {
@@ -334,7 +330,7 @@ export default function AppShell() {
       </aside>
 
       <div className="main">
-        <header className={`topbar${notifOpen ? " notif-spotlight" : ""}`}>
+        <header className="topbar">
           <div className="topbar-island topbar-title-island">
             <button className="btn btn-ghost btn-icon hamburger" onClick={() => setOpen(true)} aria-label="Open menu">
               <IconMenu />
@@ -347,21 +343,11 @@ export default function AppShell() {
             <div className="topbar-actions">
               <button
                 type="button"
-                className={`topbar-key topbar-notif-btn${notifOpen ? " is-active" : ""}`}
-                onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Notifications"
-                title="Notifications"
-              >
-                <IconBell size={16} />
-                {unreadNotifs > 0 && <span className="topbar-notif-badge">{unreadNotifs}</span>}
-              </button>
-              <button
-                type="button"
                 className={`topbar-key topbar-maint-btn${maintenance.enabled ? " is-on" : ""}${maintenance.hasSchedule && !maintenance.enabled ? " is-scheduled" : ""}`}
                 onClick={openMaintenanceModal}
                 title={
                   maintenance.enabled
-                    ? "Maintenance mode is ON"
+                    ? "Turn maintenance OFF"
                     : maintenance.hasSchedule
                       ? "Maintenance is scheduled"
                       : "Schedule maintenance"
@@ -370,7 +356,7 @@ export default function AppShell() {
                 <IconShield size={15} />
                 <span>
                   {maintenance.enabled
-                    ? "Maint. ON"
+                    ? "Maintenance OFF"
                     : maintenance.hasSchedule
                       ? "Scheduled"
                       : "Maintenance"}
@@ -436,16 +422,6 @@ export default function AppShell() {
           <Outlet />
         </main>
       </div>
-      {notifOpen && (
-        <Modal
-          width={860}
-          title="Notifications"
-          subtitle={`${unreadNotifs} unread · ${notifications.length} total`}
-          onClose={() => setNotifOpen(false)}
-        >
-          <NotificationsPage />
-        </Modal>
-      )}
       {graceUntil > 0 && (
         <Modal
           title="Maintenance mode is activating"
@@ -480,41 +456,56 @@ export default function AppShell() {
           </div>
         </Modal>
       )}
-      {maintenanceModal && (
+      {maintenanceModal && maintenance.enabled ? (
+        <Modal
+          title="Maintenance is ON"
+          subtitle="Borrower apps are blocked and tower alerts are suppressed."
+          onClose={maintenanceBusy ? undefined : () => setMaintenanceModal(false)}
+          width={560}
+        >
+          <div className="card-muted" style={{ marginBottom: 12 }}>
+            <strong>
+              {maintenance.manualEnabled ? "Manual maintenance is active" : "Scheduled maintenance is active"}
+            </strong>
+            <div className="meta" style={{ marginTop: 4 }}>
+              Disabling maintenance now ends it immediately (and clears any schedule). SmartDock returns to normal within about 10 seconds.
+            </div>
+          </div>
+          {maintenance.hasSchedule && (
+            <div className="card-muted" style={{ marginBottom: 12 }}>
+              <strong>Scheduled window</strong>
+              <div className="meta" style={{ marginTop: 4 }}>
+                {new Date(maintenance.scheduledStartAt).toLocaleString()}
+                {maintenance.scheduledEndAt
+                  ? ` - ${new Date(maintenance.scheduledEndAt).toLocaleString()} (turns off automatically at the end time)`
+                  : " (no end time - stays on until disabled)"}
+              </div>
+              {maintenance.announcement && (
+                <div className="meta" style={{ marginTop: 4 }}>Announcement: {maintenance.announcement}</div>
+              )}
+            </div>
+          )}
+          <div className="modal-actions eq-modal-footer">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={maintenanceBusy}
+              onClick={() => applyMaintenance(false)}
+            >
+              {maintenanceBusy ? "Disabling..." : "Disable maintenance now"}
+            </button>
+          </div>
+        </Modal>
+      ) : maintenanceModal && (
         <Modal
           title="Maintenance"
           subtitle="Schedule a maintenance window. Borrowers are notified in advance and maintenance activates automatically at the scheduled time."
           onClose={maintenanceBusy ? undefined : () => setMaintenanceModal(false)}
           width={620}
         >
-          {maintenance.enabled && (
-            <div className="card-muted" style={{ marginBottom: 12 }}>
-              <strong>
-                {maintenance.manualEnabled ? "Manual maintenance is ON" : "Scheduled maintenance is active"}
-              </strong>
-              <span className="meta">
-                {" "}
-                - borrower apps are blocked and tower alerts are suppressed.
-              </span>
-              {maintenance.manualEnabled && (
-                <div style={{ marginTop: 8 }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={maintenanceBusy}
-                    onClick={() => applyMaintenance(false)}
-                  >
-                    End maintenance now
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
           {maintenance.hasSchedule && (
             <div className="card-muted" style={{ marginBottom: 12 }}>
-              <strong>
-                {maintenance.scheduleActive ? "Active schedule" : "Upcoming schedule"}
-              </strong>
+              <strong>Upcoming schedule</strong>
               <div className="meta" style={{ marginTop: 4 }}>
                 {new Date(maintenance.scheduledStartAt).toLocaleString()}
                 {maintenance.scheduledEndAt

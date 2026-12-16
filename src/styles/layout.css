@@ -625,3 +625,59 @@
   margin-inline: auto;
   border-radius: 8px;
 }
+
+/* ---------- Phones: tables and top bar ---------- */
+@media (max-width: 600px) {
+  /* Main lists (Items, Borrowers) become one card per row; other tables keep
+     their 720px minimum and scroll sideways. */
+  .table-cards {
+    min-width: 0;
+  }
+  .table-cards thead {
+    display: none;
+  }
+  .table-cards,
+  .table-cards tbody,
+  .table-cards tr,
+  .table-cards td {
+    display: block;
+    width: 100%;
+  }
+  .table-cards tr {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--divider);
+  }
+  .table-cards td {
+    padding: 4px 0;
+    border-bottom: none;
+  }
+  .table-cards td[data-label] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .table-cards td[data-label]::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+  }
+  .table-cards td[data-label="Actions"] .actions {
+    justify-content: flex-end;
+  }
+
+  /* Top bar: tighter spacing; Maintenance shows its icon and status light only. */
+  .topbar {
+    margin: 10px 12px 0;
+    gap: 8px;
+  }
+  .topbar-island {
+    padding: 0 12px;
+  }
+  .topbar-maint-btn > span:not(.topbar-maint-led) {
+    display: none;
+  }
+}

@@ -63,6 +63,21 @@ export function dueLabel(dueAt, now = Date.now(), dueSoonWindowMs = 0) {
 }
 
 /** "Sep 10, 3:12 PM" — same as the Android "MMM d, h:mm a" pattern. */
+const CODE_LABELS = {
+  TOWER_RFID: "Tower · RFID tap",
+  TOWER_SENSOR: "Tower · sensor",
+  CAMERA_SVC: "Camera service",
+  web: "Web admin",
+};
+
+/** Readable label for a stored code such as "TOWER_RFID" or "SET_MAINTENANCE". */
+export function codeLabel(code) {
+  if (!code) return "—";
+  if (CODE_LABELS[code]) return CODE_LABELS[code];
+  const words = String(code).replaceAll("_", " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function formatDateTime(ms) {
   if (!ms || ms <= 0) return "—";
   return new Date(ms).toLocaleString("en-US", {

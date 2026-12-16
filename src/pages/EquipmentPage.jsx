@@ -100,7 +100,7 @@ export default function EquipmentPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>Box</th>
@@ -148,19 +148,19 @@ export default function EquipmentPage() {
                           </div>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <StatusPill equipment={e} now={now} />
                       </td>
-                      <td>{borrowed ? e.borrowedByName || <span className="muted">Unknown</span> : <span className="muted">—</span>}</td>
-                      <td className="muted">{borrowed ? formatDateTime(e.borrowedAt) : "—"}</td>
-                      <td>
+                      <td data-label="Borrower">{borrowed ? e.borrowedByName || <span className="muted">Unknown</span> : <span className="muted">—</span>}</td>
+                      <td data-label="Borrowed" className="muted">{borrowed ? formatDateTime(e.borrowedAt) : "—"}</td>
+                      <td data-label="Due">
                         {borrowed ? (
                           <span className={overdue ? "danger-text bold" : "muted"}>{formatDateTime(e.dueAt)}</span>
                         ) : (
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Actions">
                         <div className="actions">
                           {borrowed && (
                             <button className="btn btn-amber btn-sm" onClick={() => setModal({ kind: "return", item: e })} title="Mark as returned">

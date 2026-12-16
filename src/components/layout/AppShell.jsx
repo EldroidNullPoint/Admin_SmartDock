@@ -18,6 +18,7 @@ import { SITE } from "../../config/site";
 import { ConfirmDialog, LiveClock, Modal } from "../ui";
 import {
   IconAlert,
+  IconBox,
   IconDashboard,
   IconGrid,
   IconLogout,
@@ -29,14 +30,12 @@ import {
 
 const NAV = [
   { to: "/", label: "Dashboard", icon: IconDashboard, end: true },
+  { to: "/equipment", label: "Items", icon: IconBox },
   {
     to: "/boxes",
     label: "Box monitoring",
     icon: IconGrid,
-    children: [
-      { to: "/surveillance", label: "Surveillance" },
-      { to: "/equipment", label: "Items" },
-    ],
+    children: [{ to: "/surveillance", label: "Surveillance" }],
   },
   {
     to: "/borrowers",
@@ -66,6 +65,20 @@ const TITLES = {
   "/extension-requests": "Extension requests",
   "/logs": "Logs",
   "/reports": "Borrower reports",
+};
+
+// One-line description under the page title. Pages that render their own heading
+// (History, Reports, Surveillance) are left out so they keep their live counts.
+const SUBTITLES = {
+  "/": "Live status of every box, borrower and device.",
+  "/equipment": "Every item, its box, status and current borrower.",
+  "/boxes": "Lock, sensor and heartbeat state for each box in the tower.",
+  "/borrowers": "Borrower accounts, RFID cards and current loans.",
+  "/registrations": "New accounts waiting for approval.",
+  "/incidents": "Tower and camera alerts that need a review.",
+  "/security-stats": "Incident counts by hour for the selected date.",
+  "/extension-requests": "Requests from borrowers for more time on a loan.",
+  "/logs": "Raw tower and system events, newest first.",
 };
 
 export default function AppShell() {
@@ -419,6 +432,14 @@ export default function AppShell() {
           </div>
         )}
         <main className="content">
+          {location.pathname === base && SUBTITLES[base] && (
+            <div className="page-head">
+              <div>
+                <h1>{title}</h1>
+                <p className="sub">{SUBTITLES[base]}</p>
+              </div>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

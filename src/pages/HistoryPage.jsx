@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useAdminActions, useCameraEvents, useEquipment, useTransactions } from "../hooks/useData";
 import { useEvidenceImage } from "../hooks/useEvidenceImage";
 import { auditTransactionPhotoView, getTransactionPhoto } from "../services/transactionPhotoService";
-import { formatDateTime } from "../utils/loan";
+import { codeLabel, formatDateTime } from "../utils/loan";
 import { DetailRow, EmptyState, ErrorCard, Modal, PageLoading, Spinner, TypePill } from "../components/ui";
 import { IconHistory, IconSearch } from "../components/ui/Icons";
 
@@ -180,9 +180,9 @@ export default function HistoryPage() {
                   <td>
                     <TypePill type={t.type} />
                   </td>
-                  <td className="muted">{t.status || "—"}</td>
-                  <td className="muted">{t.source || "—"}</td>
-                  <td>
+                  <td className="muted" style={{ whiteSpace: "nowrap" }}>{codeLabel(t.status)}</td>
+                  <td className="muted" style={{ whiteSpace: "nowrap" }}>{codeLabel(t.source)}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>
                     {t.uid ? (
                       <Link to={`/borrowers/${t.uid}`} style={{ color: "var(--text-primary)" }}>
                         {t.userName || t.uid}
@@ -191,9 +191,9 @@ export default function HistoryPage() {
                       <span className="muted">{t.type === "alert" ? "No active session" : "—"}</span>
                     )}
                   </td>
-                  <td className="bold">{t.equipmentName || t.equipmentId}</td>
+                  <td className="bold" style={{ whiteSpace: "nowrap" }}>{t.equipmentName || t.equipmentId}</td>
                   <td>{t.boxNumber || "—"}</td>
-                  <td className="muted">{t.note || "—"}</td>
+                  <td className="muted" style={{ minWidth: 220 }}>{t.note || "—"}</td>
                   <td style={{ textAlign: "right" }}>
                     {t.type === "borrow" || t.type === "return" ? (
                       <button className="btn btn-outline btn-sm" onClick={() => openPhoto(t)}>
@@ -258,12 +258,14 @@ export default function HistoryPage() {
                 {adminActions.map((action) => (
                   <tr key={action.id}>
                     <td className="muted" style={{ whiteSpace: "nowrap" }}>{formatDateTime(action.timestamp)}</td>
-                    <td className="bold">{action.action.replaceAll("_", " ")}</td>
+                    <td className="bold">{codeLabel(action.action)}</td>
                     <td>{action.actorEmail || action.actorUid}</td>
                     <td>{action.targetType} · {action.targetId}</td>
                     <td>{action.reason}</td>
                     <td className="muted">
-                      {auditState(action.previousState)} → {auditState(action.resultingState)}
+                      {auditState(action.previousState) === "Recorded" && auditState(action.resultingState) === "Recorded"
+                        ? "—"
+                        : `${auditState(action.previousState)} → ${auditState(action.resultingState)}`}
                     </td>
                   </tr>
                 ))}

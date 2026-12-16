@@ -9,7 +9,7 @@ import { saveIncidentReview, archiveIncident, archiveAllIncidents } from "../ser
 import { setEquipmentStatus, restrictBoxes } from "../services/equipmentService";
 import { logAlert } from "../services/alertService";
 import { friendlyError } from "../services/errors";
-import { formatDateTime, fullName } from "../utils/loan";
+import { codeLabel, formatDateTime, fullName } from "../utils/loan";
 import { INCIDENT_KIND, incidentCodeLabel, severityForCode } from "../utils/incidents";
 import { EQUIPMENT_STATUS, INCIDENT_SEVERITY, INCIDENT_STATUS, INCIDENT_STATUS_OPTIONS } from "../config/operations";
 import { ConfirmDialog, DetailRow, EmptyState, ErrorCard, Modal, PageLoading, Spinner } from "../components/ui";
@@ -544,7 +544,7 @@ function ReviewModal({ incident, equipment, onClose, onSaved, onError }) {
         <DetailRow label="Expected / actual box" value={`${incident.expectedBoxNumber || "—"} / ${incident.actualBoxNumber || incident.boxNumber || "—"}`} />
         <DetailRow label="Affected compartments" value={incident.affectedBoxes || incident.boxNumber || "—"} />
         <DetailRow label="Account blocked" value={incident.accountBlocked ? "Yes (automatic)" : "No"} />
-        <DetailRow label="Resolution status" value={incident.review?.status || incident.resolutionStatus || "NEW"} />
+        <DetailRow label="Resolution status" value={codeLabel(incident.review?.status || incident.resolutionStatus || "NEW")} />
         <DetailRow label="Source" value={incident.kind === INCIDENT_KIND.CAMERA ? "Camera" : "Tower"} />
         <DetailRow label="Borrower" value={incident.userName || incident.uid || "Unknown"} />
         <DetailRow label="Item" value={incident.itemId || incident.equipmentName || "—"} />

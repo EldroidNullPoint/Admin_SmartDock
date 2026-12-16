@@ -169,7 +169,7 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>Borrower</th>
@@ -205,14 +205,14 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
                           </div>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="RFID card">
                         {u.rfidCardUid ? (
                           <span className="box-bay-tag mono">{u.rfidCardUid}</span>
                         ) : (
                           <span className="pill pill-due-soon">No card</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Holding">
                         {h.count === 0 ? (
                           <span className="muted">—</span>
                         ) : (
@@ -226,13 +226,13 @@ export default function BorrowersPage({ initialTab = "borrowers" }) {
                           </div>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Account">
                         <span className={`pill ${u.accountStatus === "REGISTERED_PENDING_VERIFICATION" ? "pill-due-soon" : u.accountStatus === "REJECTED" || u.accountStatus === "SUSPENDED" ? "pill-overdue" : "pill-available"}`}>
                           {statusLabel}
                         </span>
                                       </td>
-                      <td className="muted">{u.provider === "google.com" ? "Google" : "E-mail"}</td>
-                      <td className="muted">{formatDate(u.createdAt)}</td>
+                      <td data-label="Sign-in" className="muted">{u.provider === "google.com" ? "Google" : "E-mail"}</td>
+                      <td data-label="Joined" className="muted">{formatDate(u.createdAt)}</td>
                     </tr>
                   );
                 })}
